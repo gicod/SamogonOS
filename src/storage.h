@@ -1,124 +1,144 @@
 #ifndef STORAGE_H
 #define STORAGE_H
 
-#include <EEPROM.h>
+#include <LittleFS.h>
 #include <ArduinoJson.h>
 #include "config.h"
 
-// 512 байт более чем достаточно для 6 датчиков и 1 реле
-static StaticJsonDocument<512> jsonDoc; 
+// Буфер для JSON. 1024 байт достаточно для наших настроек.
+// Используем глобальный документ, чтобы не создавать его в стеке каждый раз.
+StaticJsonDocument<1024> jsonDoc; 
 
 class ConfigStorage {
 private:
-    const size_t EEPROM_SIZE = 512; 
+    const char* filename = "/config.json";
+
 public:
     void init() {
-        EEPROM.begin(EEPROM_SIZE);
+        if (!LittleFS.begin()) {
+            Serial.println("[Storage] LittleFS Mount Failed! Formatting...");
+            LittleFS.format(); // Форматируем если ошибка (первый запуск)
+            if (!LittleFS.begin()) {
+                Serial.println("[Storage] LittleFS Format Failed!");
+                return;
+            }
+        }
+        Serial.println("[Storage] LittleFS Mounted Successfully");
     }
 
-    bool loadSensors(SensorConfig sensors[]) {
-        char jsonBuffer[512];
-        size_t len = 0;
-        for(size_t i = 0; i < EEPROM_SIZE; i++) {
-            char c = EEPROM.read(i);
-            if(c == '\0' || c == (char)0xFF) break;
-            if(len < sizeof(jsonBuffer) - 1) jsonBuffer[len++] = c;
+    bool loadConfig(SensorConfig sensors[], RelayConfig relays[]) {
+        if (!LittleFS.exists(filename)) {
+            Serial.println("[Storage] Config file not found. Using defaults.");
+            return false;
         }
-        jsonBuffer[len] = '\0';
-        if(len == 0) return false;
 
-        DeserializationError error = deserializeJson(jsonDoc, jsonBuffer);
-        if(error) return false;
-        
-        int i = 0;
-        JsonArray arr = jsonDoc["s"].as<JsonArray>();
-        for(JsonVariant s : arr) {
-            if(i >= MAX_SENSORS) break;
-            String addr = s["a"].as<String>();
-            for(int b=0; b<8; b++) {
-                sensors[i].address[b] = strtoul(addr.substring(b*2, b*2+2).c_str(), NULL, 16);
-            }
-            sensors[i].enabled = s["e"].as<bool>();
-            i++;
+        File file = LittleFS.open(filename, "r");
+        if (!file) {
+            Serial.println("[Storage] Failed to open file for reading");
+            return false;
         }
+
+        // Десериализация напрямую из файла
+        DeserializationError error = deserializeJson(jsonDoc, file);
+        file.close();
+
+        if (error) {
+            Serial.print("[Storage] JSON parse error: ");
+            Serial.println(error.c_str());
+            return false;
+        }
+
+        // --- Чтение Датчиков ---
+        JsonArray sArr = jsonDoc["sensors"];
+        int sCount = 0;
+        for (JsonObject obj : sArr) {
+            if (sCount >= MAX_SENSORS) break;
+            
+            String addr = obj["a"].as<String>();
+            // Парсим адрес из строки "2811..." в байты
+            if (addr.length() == 16) {
+                for(int b=0; b<8; b++) {
+                    sensors[sCount].address[b] = strtoul(addr.substring(b*2, b*2+2).c_str(), NULL, 16);
+                }
+            } else {
+                // Если адрес битый, обнуляем
+                for(int b=0; b<8; b++) sensors[sCount].address[b] = 0;
+            }
+            
+            sensors[sCount].enabled = obj["e"].as<bool>();
+            sCount++;
+        }
+
+        // --- Чтение Реле ---
+        JsonArray rArr = jsonDoc["relays"];
+        int rCount = 0;
+        for (JsonObject obj : rArr) {
+            if (rCount >= MAX_RELAYS) break;
+            relays[rCount].enabled = obj["e"].as<bool>();
+            relays[rCount].state = obj["st"].as<bool>();
+            rCount++;
+        }
+
+        Serial.println("[Storage] Config loaded from " + String(filename));
         return true;
     }
 
-    void saveSensors(SensorConfig sensors[]) {
+    void saveConfig(SensorConfig sensors[], RelayConfig relays[]) {
         jsonDoc.clear();
-        JsonArray arr = jsonDoc["s"].to<JsonArray>();
-        
+
+        // --- Сохранение Датчиков ---
+        JsonArray sArr = jsonDoc.createNestedArray("sensors");
         for(int i=0; i<MAX_SENSORS; i++) {
-            JsonObject obj = arr.add();
+            JsonObject obj = sArr.createNestedObject();
+            
+            // Конвертируем байты адреса в строку
             String addr = "";
             for(int b=0; b<8; b++) {
                 char buf[3]; sprintf(buf, "%02X", sensors[i].address[b]);
                 addr += buf;
             }
+            
             obj["a"] = addr;
             obj["e"] = sensors[i].enabled;
         }
-        
-        char jsonBuffer[512];
-        size_t len = serializeJson(jsonDoc, jsonBuffer, sizeof(jsonBuffer));
-        if(len >= EEPROM_SIZE) return;
 
-        for(size_t i=0; i<len; i++) EEPROM.write(i, jsonBuffer[i]);
-        EEPROM.write(len, '\0');
-        EEPROM.commit();
-    }
-
-    bool loadRelays(RelayConfig relays[]) {
-        char jsonBuffer[512];
-        size_t len = 0;
-        for(size_t i = 0; i < EEPROM_SIZE; i++) {
-            char c = EEPROM.read(i);
-            if(c == '\0' || c == (char)0xFF) break;
-            if(len < sizeof(jsonBuffer) - 1) jsonBuffer[len++] = c;
-        }
-        jsonBuffer[len] = '\0';
-        if(len == 0) return false;
-
-        StaticJsonDocument<512> tempDoc;
-        if(deserializeJson(tempDoc, jsonBuffer)) return false;
-
-        int i = 0;
-        JsonArray arr = tempDoc["r"].as<JsonArray>();
-        for(JsonVariant r : arr) {
-            if(i >= MAX_RELAYS) break;
-            relays[i].enabled = r["e"].as<bool>();
-            relays[i].state = r["st"].as<bool>(); // Сохраняем и состояние
-            i++;
-        }
-        return true;
-    }
-    
-    void saveRelays(RelayConfig relays[]) {
-        char jsonBuffer[512];
-        size_t len = 0;
-        for(size_t i = 0; i < EEPROM_SIZE; i++) {
-            char c = EEPROM.read(i);
-            if(c == '\0' || c == (char)0xFF) break;
-            if(len < sizeof(jsonBuffer) - 1) jsonBuffer[len++] = c;
-        }
-        jsonBuffer[len] = '\0';
-
-        StaticJsonDocument<512> fullDoc;
-        if(len > 0) deserializeJson(fullDoc, jsonBuffer);
-
-        JsonArray arr = fullDoc["r"].to<JsonArray>();
+        // --- Сохранение Реле ---
+        JsonArray rArr = jsonDoc.createNestedArray("relays");
         for(int i=0; i<MAX_RELAYS; i++) {
-            JsonObject obj = arr.add();
+            JsonObject obj = rArr.createNestedObject();
             obj["e"] = relays[i].enabled;
             obj["st"] = relays[i].state;
         }
 
-        size_t newLen = serializeJson(fullDoc, jsonBuffer, sizeof(jsonBuffer));
-        if(newLen >= EEPROM_SIZE) return;
+        File file = LittleFS.open(filename, "w");
+        if (!file) {
+            Serial.println("[Storage] Failed to open file for writing");
+            return;
+        }
 
-        for(size_t i=0; i<newLen; i++) EEPROM.write(i, jsonBuffer[i]);
-        EEPROM.write(newLen, '\0');
-        EEPROM.commit();
+        if (serializeJson(jsonDoc, file) == 0) {
+            Serial.println("[Storage] Failed to write to file");
+        } else {
+            Serial.println("[Storage] Config saved to " + String(filename));
+        }
+        file.close();
+    }
+
+    // Для экрана DEV: получить содержимое файла
+    String getRawContent() {
+        if (!LittleFS.exists(filename)) return "File not found";
+        File file = LittleFS.open(filename, "r");
+        String content = file.readString();
+        file.close();
+        return content;
+    }
+
+    // Для кнопки "Стереть": удалить файл
+    void clearConfig() {
+        if (LittleFS.exists(filename)) {
+            LittleFS.remove(filename);
+            Serial.println("[Storage] Config file deleted");
+        }
     }
 };
 

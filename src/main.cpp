@@ -9,7 +9,7 @@
 
 SmartWiFiManager wifiMgr;
 ESP8266WebServer server(80);
-OneWire oneWire(PIN_ONE_WIRE); // Теперь D2
+OneWire oneWire(PIN_ONE_WIRE); // D2
 DallasTemperature sensors(&oneWire);
 ConfigStorage storage;
 
@@ -19,32 +19,36 @@ float currentTemps[MAX_SENSORS];
 
 void setup() {
     Serial.begin(115200);
+    
+    // Инициализация файловой системы (ВАЖНО: до загрузки конфига)
     storage.init();
     
+    // Инициализация массивов по умолчанию
     for(int i=0; i<MAX_SENSORS; i++) {
         currentTemps[i] = -999.0;
         currentSensors[i].enabled = false;
+        for(int b=0; b<8; b++) currentSensors[i].address[b] = 0;
     }
     
-    // Инициализация единственного реле
     currentRelays[0].pin = PIN_RELAY_1; // D1
     currentRelays[0].enabled = false;
     currentRelays[0].state = false;
 
-    storage.loadSensors(currentSensors);
-    storage.loadRelays(currentRelays);
+    // Загрузка конфигурации из LittleFS
+    storage.loadConfig(currentSensors, currentRelays);
     
-    if(currentRelays[0].enabled) {
-        pinMode(PIN_RELAY_1, OUTPUT);
-        digitalWrite(PIN_RELAY_1, currentRelays[0].state ? HIGH : LOW);
+    // Применяем настройки реле к пинам
+    for(int i=0; i<MAX_RELAYS; i++) {
+        if(currentRelays[i].enabled) {
+            pinMode(currentRelays[i].pin, OUTPUT);
+            digitalWrite(currentRelays[i].pin, currentRelays[i].state ? HIGH : LOW);
+        }
     }
     
     pinMode(PIN_BUZZER, OUTPUT); // D7
-
-    delay(1000); 
+    
     sensors.begin();
-    // sensors.setResolution(10);
-    // sensors.setResolution();
+    sensors.setResolution(10);
     
     wifiMgr.init();
     setupWebServer();
@@ -56,7 +60,7 @@ void loop() {
 
     static unsigned long lastTempRead = 0; 
 
-    if (millis() - lastTempRead > 2000) {
+    if (millis() - lastTempRead > 500) {
         sensors.requestTemperatures();
         for(int i = 0; i < MAX_SENSORS; i++) {
             if(currentSensors[i].enabled) {
