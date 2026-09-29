@@ -14,35 +14,49 @@ DallasTemperature sensors(&oneWire);
 ConfigStorage storage;
 
 SensorConfig currentSensors[MAX_SENSORS];
-int sensorCount = 0;
 RelayConfig currentRelays[MAX_RELAYS];
-int relayCount = 0;
-
-// ГЛОБАЛЬНЫЙ МАССИВ ТЕМПЕРАТУР (Доступен веб-серверу через extern)
 float currentTemps[MAX_SENSORS]; 
-
-String system_status_msg = "SamogonOS Ready";
 
 void setup() {
     Serial.begin(115200);
+    delay(1000); // Ждем инициализации Serial
+    Serial.println("\n\n--- Samogon OS Boot ---");
+
     storage.init();
     
-    // Инициализируем массив температур значением ошибки
-    for(int i=0; i<MAX_SENSORS; i++) currentTemps[i] = -999.0;
+    // 1. Инициализация по умолчанию (на случай, если EEPROM пуст)
+    for(int i=0; i<MAX_SENSORS; i++) {
+        currentTemps[i] = -999.0;
+        currentSensors[i].enabled = false;
+        for(int b=0; b<8; b++) currentSensors[i].address[b] = 0;
+    }
+    for(int i=0; i<MAX_RELAYS; i++) {
+        currentRelays[i].enabled = false;
+        currentRelays[i].state = false;
+        currentRelays[i].pin = AVAILABLE_RELAY_PINS[i];
+    }
 
-    storage.loadSensors(currentSensors, sensorCount);
-    storage.loadRelays(currentRelays, relayCount);
+    // 2. ЗАГРУЗКА ИЗ EEPROM (Перезаписывает значения выше, если данные есть)
+    Serial.println("[Main] Loading configuration...");
+    storage.loadSensors(currentSensors);
+    storage.loadRelays(currentRelays);
     
-    for(int i=0; i<relayCount; i++) {
-        pinMode(currentRelays[i].pin, OUTPUT);
-        digitalWrite(currentRelays[i].pin, currentRelays[i].state ? HIGH : LOW);
+    // 3. Применение настроек к железу
+    for(int i=0; i<MAX_RELAYS; i++) {
+        if(currentRelays[i].enabled) {
+            pinMode(currentRelays[i].pin, OUTPUT);
+            digitalWrite(currentRelays[i].pin, LOW); // Безопасное состояние при старте
+            Serial.print("[Main] Relay "); Serial.print(i); Serial.println(" enabled");
+        }
     }
     
     sensors.begin();
-    sensors.setResolution(10); // Ускоряем опрос для стабильности
+    sensors.setResolution(10);
     
     wifiMgr.init();
     setupWebServer();
+    
+    Serial.println("[Main] System Ready");
 }
 
 void loop() {
@@ -54,12 +68,12 @@ void loop() {
     if (millis() - lastTempRead > 2000) {
         sensors.requestTemperatures();
         
-        for(int i = 0; i < sensorCount; i++) {
-            float t = sensors.getTempC(currentSensors[i].address);
-            if (t == DEVICE_DISCONNECTED_C) {
-                currentTemps[i] = -999.0;
+        for(int i = 0; i < MAX_SENSORS; i++) {
+            if(currentSensors[i].enabled) {
+                float t = sensors.getTempC(currentSensors[i].address);
+                currentTemps[i] = (t == DEVICE_DISCONNECTED_C) ? -999.0 : t;
             } else {
-                currentTemps[i] = t;
+                currentTemps[i] = -999.0;
             }
         }
         lastTempRead = millis();
