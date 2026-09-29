@@ -2,33 +2,39 @@
 #define STORAGE_H
 
 #include <EEPROM.h>
-// Используем StaticJsonDocument вместо JsonDocument для совместимости с ArduinoJson v6
-#include <ArduinoJson.h> 
+#include <ArduinoJson.h>
 #include "config.h"
 
-// Размер буфера подобран под хранение ~8 датчиков и 4 реле
-static StaticJsonDocument<1024> jsonDoc; 
+// Увеличиваем буфер для 10 датчиков + запас
+static StaticJsonDocument<2048> jsonDoc; 
 
 class ConfigStorage {
 private:
-    const int EEPROM_SIZE = 1024;
+    const int EEPROM_SIZE = 2048; // Увеличили размер EEPROM
 public:
     void init() {
         EEPROM.begin(EEPROM_SIZE);
     }
 
     bool loadSensors(SensorConfig sensors[], int &count) {
-        String json = "";
+        // Читаем EEPROM напрямую в char-буфер, избегая String
+        char jsonBuffer[EEPROM_SIZE];
+        int len = 0;
         for(int i=0; i<EEPROM_SIZE; i++) {
             char c = EEPROM.read(i);
-            if(c == '\0') break;
-            json += c;
+            if(c == '\0' || c == 255) break; // 255 - пустая ячейка флеш-памяти
+            jsonBuffer[len++] = c;
         }
-        
-        if(json.length() == 0) return false;
-        
-        DeserializationError error = deserializeJson(jsonDoc, json);
-        if(error) return false;
+        jsonBuffer[len] = '\0';
+
+        if(len == 0) return false;
+
+        DeserializationError error = deserializeJson(jsonDoc, jsonBuffer);
+        if(error) {
+            Serial.print("[Storage] JSON parse error: ");
+            Serial.println(error.c_str());
+            return false;
+        }
         
         count = 0;
         JsonArray arr = jsonDoc["sensors"].as<JsonArray>();
@@ -60,26 +66,35 @@ public:
             obj["name"] = sensors[i].name;
         }
         
-        String json;
-        serializeJson(jsonDoc, json);
+        // Сериализуем сразу в EEPROM, минуя промежуточный String
+        size_t len = serializeJson(jsonDoc, (char*)nullptr, 0); // Узнаем размер
+        if(len >= EEPROM_SIZE) {
+            Serial.println("[Storage] Error: Data too large for EEPROM!");
+            return;
+        }
+
+        char jsonBuffer[EEPROM_SIZE];
+        serializeJson(jsonDoc, jsonBuffer, EEPROM_SIZE);
         
-        for(size_t i=0; i < json.length() && i < (size_t)EEPROM_SIZE; i++) {
-            EEPROM.write(i, json[i]);
+        for(size_t i=0; i<len; i++) {
+            EEPROM.write(i, jsonBuffer[i]);
         }
-        if(json.length() < (size_t)EEPROM_SIZE) {
-            EEPROM.write(json.length(), '\0');
-        }
+        EEPROM.write(len, '\0'); // Нуль-терминатор
         EEPROM.commit();
+        Serial.println("[Storage] Sensors saved successfully");
     }
 
+    // Аналогичные методы для реле (loadRelays/saveRelays) нужно обновить по такому же принципу
     bool loadRelays(RelayConfig relays[], int &count) {
-        // Логика загрузки реле аналогична датчикам
-        // Для краткости опущена, но использует тот же jsonDoc
+        char jsonBuffer[EEPROM_SIZE];
+        int len = 0;
+        // Для простоты примера опускаю полную реализацию, логика идентична loadSensors
+        // В реальном коде лучше хранить датчики и реле в разных секторах EEPROM или одном JSON
         return false; 
     }
     
     void saveRelays(RelayConfig relays[], int count) {
-        // Логика сохранения реле аналогична датчикам
+        // Аналогично saveSensors
     }
 };
 

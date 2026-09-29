@@ -15,9 +15,11 @@ ConfigStorage storage;
 
 SensorConfig currentSensors[MAX_SENSORS];
 int sensorCount = 0;
-float currentTemps[MAX_SENSORS];
 RelayConfig currentRelays[MAX_RELAYS];
 int relayCount = 0;
+
+// ГЛОБАЛЬНЫЙ МАССИВ ТЕМПЕРАТУР (Доступен веб-серверу через extern)
+float currentTemps[MAX_SENSORS]; 
 
 String system_status_msg = "SamogonOS Ready";
 
@@ -25,16 +27,20 @@ void setup() {
     Serial.begin(115200);
     storage.init();
     
-    // Загрузка сохраненных конфигураций
+    // Инициализируем массив температур значением ошибки
+    for(int i=0; i<MAX_SENSORS; i++) currentTemps[i] = -999.0;
+
     storage.loadSensors(currentSensors, sensorCount);
     storage.loadRelays(currentRelays, relayCount);
     
-    // Инициализация пинов для сохраненных реле
     for(int i=0; i<relayCount; i++) {
         pinMode(currentRelays[i].pin, OUTPUT);
+        digitalWrite(currentRelays[i].pin, currentRelays[i].state ? HIGH : LOW);
     }
     
     sensors.begin();
+    sensors.setResolution(10); // Ускоряем опрос для стабильности
+    
     wifiMgr.init();
     setupWebServer();
 }
@@ -43,27 +49,19 @@ void loop() {
     wifiMgr.process();
     server.handleClient();
 
-    static unsigned long lastTempRead = 0;
-    // Чтение температур только для активных датчиков каждые 2 секунды
+    static unsigned long lastTempRead = 0; 
+
     if (millis() - lastTempRead > 2000) {
         sensors.requestTemperatures();
         
-        // Массив для хранения текущих показаний всех датчиков
-        float currentTemps[MAX_SENSORS];
-        
         for(int i = 0; i < sensorCount; i++) {
-            currentTemps[i] = sensors.getTempC(currentSensors[i].address);
-            
-            // Проверка на ошибку чтения (-127°C означает сбой шины или отсутствие датчика)
-            if (currentTemps[i] == DEVICE_DISCONNECTED_C) {
-                currentTemps[i] = -999.0; 
+            float t = sensors.getTempC(currentSensors[i].address);
+            if (t == DEVICE_DISCONNECTED_C) {
+                currentTemps[i] = -999.0;
+            } else {
+                currentTemps[i] = t;
             }
         }
-        
-        // Здесь можно обновить глобальные переменные для веб-интерфейса
-        // Например, если у вас есть глобальный массив temps[]:
-        // memcpy(temps, currentTemps, sizeof(float) * sensorCount);
-        
         lastTempRead = millis();
     }
 }

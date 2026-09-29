@@ -4,8 +4,8 @@
 #include <Arduino.h>
 
 // --- Системные константы ---
-#define MAX_SENSORS 8
-#define MAX_RELAYS 4
+#define MAX_SENSORS 10      // ИЗМЕНЕНО: Максимум 10 датчиков температуры
+#define MAX_RELAYS 4        // Лимит реле остался прежним
 #define PIN_ONE_WIRE D4
 #define PIN_BUZZER   D8
 #define AP_SSID      "SamogonOS-Setup"
@@ -26,7 +26,7 @@ struct RelayConfig {
     int pin;
     char name[20];
     bool active;
-    bool state; // <-- ДОБАВИТЬ ЭТО ПОЛЕ
+    bool state;
 };
 
 #endif
