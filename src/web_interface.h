@@ -8,7 +8,7 @@
 #include "config.h"
 #include "storage.h"
 
-#define SAMOGON_OS_VERSION "v0.31"
+#define SAMOGON_OS_VERSION "v0.3"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
