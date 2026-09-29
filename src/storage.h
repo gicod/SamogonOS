@@ -5,7 +5,7 @@
 #include <ArduinoJson.h>
 #include "config.h"
 
-// 512 байт достаточно для 6 датчиков и 4 реле в минимальном формате
+// 512 байт более чем достаточно для 6 датчиков и 1 реле
 static StaticJsonDocument<512> jsonDoc; 
 
 class ConfigStorage {
@@ -14,52 +14,31 @@ private:
 public:
     void init() {
         EEPROM.begin(EEPROM_SIZE);
-        Serial.println("[Storage] EEPROM initialized");
     }
 
     bool loadSensors(SensorConfig sensors[]) {
         char jsonBuffer[512];
         size_t len = 0;
-        
-        // Читаем из EEPROM
         for(size_t i = 0; i < EEPROM_SIZE; i++) {
             char c = EEPROM.read(i);
             if(c == '\0' || c == (char)0xFF) break;
             if(len < sizeof(jsonBuffer) - 1) jsonBuffer[len++] = c;
         }
         jsonBuffer[len] = '\0';
-
-        if(len == 0) {
-            Serial.println("[Storage] No saved data found");
-            return false;
-        }
-
-        Serial.print("[Storage] Loaded JSON: ");
-        Serial.println(jsonBuffer);
+        if(len == 0) return false;
 
         DeserializationError error = deserializeJson(jsonDoc, jsonBuffer);
-        if(error) {
-            Serial.print("[Storage] JSON Parse Error: ");
-            Serial.println(error.c_str());
-            return false;
-        }
+        if(error) return false;
         
         int i = 0;
         JsonArray arr = jsonDoc["s"].as<JsonArray>();
         for(JsonVariant s : arr) {
             if(i >= MAX_SENSORS) break;
-            
             String addr = s["a"].as<String>();
-            // Парсим адрес из строки в байты
             for(int b=0; b<8; b++) {
                 sensors[i].address[b] = strtoul(addr.substring(b*2, b*2+2).c_str(), NULL, 16);
             }
             sensors[i].enabled = s["e"].as<bool>();
-            
-            Serial.print("[Storage] Sensor "); Serial.print(i); 
-            Serial.print(" Addr: "); Serial.print(addr);
-            Serial.print(" Enabled: "); Serial.println(sensors[i].enabled);
-            
             i++;
         }
         return true;
@@ -82,24 +61,11 @@ public:
         
         char jsonBuffer[512];
         size_t len = serializeJson(jsonDoc, jsonBuffer, sizeof(jsonBuffer));
-        
-        if(len >= EEPROM_SIZE) {
-            Serial.println("[Storage] Error: Data too large for EEPROM!");
-            return;
-        }
+        if(len >= EEPROM_SIZE) return;
 
-        // Записываем в EEPROM
-        for(size_t i=0; i<len; i++) {
-            EEPROM.write(i, jsonBuffer[i]);
-        }
-        EEPROM.write(len, '\0'); // Терминатор строки
-        
-        // ФИКСАЦИЯ ДАННЫХ (Критически важно!)
-        if (EEPROM.commit()) {
-            Serial.println("[Storage] Sensors saved successfully");
-        } else {
-            Serial.println("[Storage] Error saving sensors!");
-        }
+        for(size_t i=0; i<len; i++) EEPROM.write(i, jsonBuffer[i]);
+        EEPROM.write(len, '\0');
+        EEPROM.commit();
     }
 
     bool loadRelays(RelayConfig relays[]) {
@@ -121,13 +87,13 @@ public:
         for(JsonVariant r : arr) {
             if(i >= MAX_RELAYS) break;
             relays[i].enabled = r["e"].as<bool>();
+            relays[i].state = r["st"].as<bool>(); // Сохраняем и состояние
             i++;
         }
         return true;
     }
     
     void saveRelays(RelayConfig relays[]) {
-        // Чтобы не затереть датчики, читаем всё, обновляем реле, пишем всё
         char jsonBuffer[512];
         size_t len = 0;
         for(size_t i = 0; i < EEPROM_SIZE; i++) {
@@ -144,6 +110,7 @@ public:
         for(int i=0; i<MAX_RELAYS; i++) {
             JsonObject obj = arr.add();
             obj["e"] = relays[i].enabled;
+            obj["st"] = relays[i].state;
         }
 
         size_t newLen = serializeJson(fullDoc, jsonBuffer, sizeof(jsonBuffer));
@@ -151,10 +118,7 @@ public:
 
         for(size_t i=0; i<newLen; i++) EEPROM.write(i, jsonBuffer[i]);
         EEPROM.write(newLen, '\0');
-        
-        if (EEPROM.commit()) {
-            Serial.println("[Storage] Relays saved successfully");
-        }
+        EEPROM.commit();
     }
 };
 

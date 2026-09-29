@@ -9,7 +9,7 @@
 
 SmartWiFiManager wifiMgr;
 ESP8266WebServer server(80);
-OneWire oneWire(PIN_ONE_WIRE);
+OneWire oneWire(PIN_ONE_WIRE); // Теперь D2
 DallasTemperature sensors(&oneWire);
 ConfigStorage storage;
 
@@ -19,44 +19,35 @@ float currentTemps[MAX_SENSORS];
 
 void setup() {
     Serial.begin(115200);
-    delay(1000); // Ждем инициализации Serial
-    Serial.println("\n\n--- Samogon OS Boot ---");
-
     storage.init();
     
-    // 1. Инициализация по умолчанию (на случай, если EEPROM пуст)
     for(int i=0; i<MAX_SENSORS; i++) {
         currentTemps[i] = -999.0;
         currentSensors[i].enabled = false;
-        for(int b=0; b<8; b++) currentSensors[i].address[b] = 0;
     }
-    for(int i=0; i<MAX_RELAYS; i++) {
-        currentRelays[i].enabled = false;
-        currentRelays[i].state = false;
-        currentRelays[i].pin = AVAILABLE_RELAY_PINS[i];
-    }
+    
+    // Инициализация единственного реле
+    currentRelays[0].pin = PIN_RELAY_1; // D1
+    currentRelays[0].enabled = false;
+    currentRelays[0].state = false;
 
-    // 2. ЗАГРУЗКА ИЗ EEPROM (Перезаписывает значения выше, если данные есть)
-    Serial.println("[Main] Loading configuration...");
     storage.loadSensors(currentSensors);
     storage.loadRelays(currentRelays);
     
-    // 3. Применение настроек к железу
-    for(int i=0; i<MAX_RELAYS; i++) {
-        if(currentRelays[i].enabled) {
-            pinMode(currentRelays[i].pin, OUTPUT);
-            digitalWrite(currentRelays[i].pin, LOW); // Безопасное состояние при старте
-            Serial.print("[Main] Relay "); Serial.print(i); Serial.println(" enabled");
-        }
+    if(currentRelays[0].enabled) {
+        pinMode(PIN_RELAY_1, OUTPUT);
+        digitalWrite(PIN_RELAY_1, currentRelays[0].state ? HIGH : LOW);
     }
     
+    pinMode(PIN_BUZZER, OUTPUT); // D7
+
+    delay(1000); 
     sensors.begin();
-    sensors.setResolution(10);
+    // sensors.setResolution(10);
+    // sensors.setResolution();
     
     wifiMgr.init();
     setupWebServer();
-    
-    Serial.println("[Main] System Ready");
 }
 
 void loop() {
@@ -67,7 +58,6 @@ void loop() {
 
     if (millis() - lastTempRead > 2000) {
         sensors.requestTemperatures();
-        
         for(int i = 0; i < MAX_SENSORS; i++) {
             if(currentSensors[i].enabled) {
                 float t = sensors.getTempC(currentSensors[i].address);
