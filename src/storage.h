@@ -76,6 +76,25 @@ public:
             if (rCount >= MAX_RELAYS) break;
             relays[rCount].enabled = obj["e"].as<bool>();
             relays[rCount].state = obj["st"].as<bool>();
+            
+            // Читаем сценарий
+            if (obj.containsKey("sc")) {
+                JsonObject sc = obj["sc"];
+                relays[rCount].scenario.autoOn = sc["aon"].as<bool>();
+                relays[rCount].scenario.sensorOnIdx = sc["son"].as<int>();
+                relays[rCount].scenario.tempOn = sc["ton"].as<float>();
+                relays[rCount].scenario.autoOff = sc["aof"].as<bool>();
+                relays[rCount].scenario.sensorOffIdx = sc["sof"].as<int>();
+                relays[rCount].scenario.tempOff = sc["tof"].as<float>();
+            } else {
+                // Значения по умолчанию, если файла нет или старый формат
+                relays[rCount].scenario.autoOn = false;
+                relays[rCount].scenario.sensorOnIdx = -1;
+                relays[rCount].scenario.tempOn = 0;
+                relays[rCount].scenario.autoOff = false;
+                relays[rCount].scenario.sensorOffIdx = -1;
+                relays[rCount].scenario.tempOff = 0;
+            }
             rCount++;
         }
 
@@ -108,6 +127,15 @@ public:
             JsonObject obj = rArr.createNestedObject();
             obj["e"] = relays[i].enabled;
             obj["st"] = relays[i].state;
+            
+            // Сохраняем сценарий
+            JsonObject sc = obj.createNestedObject("sc");
+            sc["aon"] = relays[i].scenario.autoOn;
+            sc["son"] = relays[i].scenario.sensorOnIdx;
+            sc["ton"] = relays[i].scenario.tempOn;
+            sc["aof"] = relays[i].scenario.autoOff;
+            sc["sof"] = relays[i].scenario.sensorOffIdx;
+            sc["tof"] = relays[i].scenario.tempOff;
         }
 
         File file = LittleFS.open(filename, "w");

@@ -9,7 +9,7 @@
 #include "config.h"
 #include "storage.h"
 
-#define SAMOGON_OS_VERSION "v0.7.0"
+#define SAMOGON_OS_VERSION "v0.8.3"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
@@ -20,36 +20,16 @@ extern ConfigStorage storage;
 extern float currentTemps[MAX_SENSORS];
 
 ESP8266HTTPUpdateServer httpUpdater;
+
 const char MAIN_STYLE[] PROGMEM = R"rawliteral(
 <style>
   html, body { background-color: #2d2d2d; color: #e0e0e0; font-family: 'Segoe UI', sans-serif; margin: 0; padding: 0; min-height: 100vh; display: flex; flex-direction: column; }
   
   .navbar { display: flex; justify-content: center; gap: 5px; padding: 10px; max-width: 600px; margin: 0 auto; width: 100%; box-sizing: border-box; }
-  
-  /* Стандартный стиль для всех кнопок, включая Debug */
-  .nav-btn { 
-    flex: 1; 
-    background: #3a3a3a; 
-    color: #aaa; 
-    border: none; 
-    padding: 10px 0; 
-    border-radius: 6px; 
-    cursor: pointer; 
-    font-weight: bold; 
-    text-decoration: none; 
-    font-size: 0.8em; 
-    text-align: center; 
-    transition: 0.2s; 
-  }
-  
+  .nav-btn { flex: 1; background: #3a3a3a; color: #aaa; border: none; padding: 10px 0; border-radius: 6px; cursor: pointer; font-weight: bold; text-decoration: none; font-size: 0.8em; text-align: center; transition: 0.2s; }
   .nav-btn.active { background: #ff9f43; color: #2d2d2d; }
   .nav-btn:hover:not(.active) { background: #444; color: #fff; }
   
-  /* УДАЛИЛИ ЭТИ СТРОКИ:
-  .nav-btn.dev { color: #e74c3c; border: 1px solid #555; }
-  .nav-btn.dev.active { background: #e74c3c; color: #fff; border-color: #e74c3c; }
-  */
-
   .container { max-width: 600px; margin: 0 auto; padding: 0 10px 20px 10px; flex: 1; width: 100%; box-sizing: border-box; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   
@@ -61,11 +41,20 @@ const char MAIN_STYLE[] PROGMEM = R"rawliteral(
   .btn-off { background: #ffffff; color: #2d2d2d; }
   .btn-on { background: #e74c3c; color: #ffffff; }
 
+  /* Метки статуса автоматики на главном экране */
+  .auto-labels { display: flex; gap: 5px; margin-bottom: 5px; font-size: 0.7em; font-weight: bold; }
+  .lbl-auto-on { color: #3498db; }   /* Синий  */
+  .lbl-auto-off { color: #e74c3c; }  /* Красный */
+
   .settings-card { background: #3a3a3a; border-radius: 12px; padding: 20px; margin-bottom: 20px; }
   .config-row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid #444; }
   .config-row:last-child { border-bottom: none; }
   .config-label { width: 75px; font-size: 0.85em; color: #fff; font-weight: bold; flex-shrink: 0; }
   
+  /* Цвета для заголовков автоматики в настройках */
+  .txt-blue { color: #3498db; font-weight: bold; }
+  .txt-red { color: #e74c3c; font-weight: bold; }
+
   .scan-btn { flex: 1; background: #222; color: #ff9f43; border: 1px solid #555; padding: 8px 5px; border-radius: 6px; font-size: 0.7em; cursor: pointer; text-align: center; font-family: monospace; overflow: hidden; white-space: nowrap; }
   .scan-btn.has-addr { color: #fff; border-color: #444; }
   .reset-btn { background: transparent; border: 1px solid #555; color: #aaa; width: 30px; height: 30px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.2em; }
@@ -96,9 +85,7 @@ const char MAIN_STYLE[] PROGMEM = R"rawliteral(
   .dev-section { background: #222; border: 1px solid #444; border-radius: 8px; padding: 15px; margin-bottom: 15px; font-family: monospace; font-size: 0.85em; }
   .dev-title { color: #ff9f43; margin-bottom: 10px; font-weight: bold; border-bottom: 1px solid #444; padding-bottom: 5px; }
   .dev-data { color: #aaa; word-break: break-all; white-space: pre-wrap; }
-  .dev-hex { color: #e74c3c; }
   .btn-danger { background: #e74c3c; color: white; border: none; padding: 12px; width: 100%; border-radius: 6px; font-weight: bold; cursor: pointer; margin-top: 10px; font-size: 1em; }
-  .btn-danger:hover { background: #c0392b; }
 </style>
 )rawliteral";
 
@@ -131,8 +118,22 @@ void setupWebServer() {
         for(int i=0; i<MAX_RELAYS; i++) {
             if(currentRelays[i].enabled) {
                 String btnClass = currentRelays[i].state ? "btn-on" : "btn-off";
-                html += "<div class='widget-card'><div class='widget-name'>" + String(DEFAULT_RELAY_NAMES[i]) + "</div>";
-                html += "<button class='btn-relay " + btnClass + "' onclick=\"toggleRelay(" + String(i) + ")\">" + (currentRelays[i].state?"ВКЛ":"ВЫКЛ") + "</button></div>";
+                
+                html += "<div class='widget-card'>";
+                html += "<div class='widget-name'>" + String(DEFAULT_RELAY_NAMES[i]) + "</div>";
+                
+                // Новые текстовые индикаторы
+                html += "<div class='auto-labels'>";
+                if(currentRelays[i].scenario.autoOn) {
+                    html += "<span class='lbl-auto-on'>АвтоВКЛ</span>";
+                }
+                if(currentRelays[i].scenario.autoOff) {
+                    html += "<span class='lbl-auto-off'>АвтоВЫКЛ</span>";
+                }
+                html += "</div>";
+                
+                html += "<button class='btn-relay " + btnClass + "' onclick=\"toggleRelay(" + String(i) + ")\">" + (currentRelays[i].state?"ВКЛ":"ВЫКЛ") + "</button>";
+                html += "</div>";
             }
         }
 
@@ -150,17 +151,29 @@ void setupWebServer() {
     // --- СТРАНИЦА НАСТРОЕК ---
     server.on("/settings", []() {
         String html = "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1'>";
-        html += "<link rel='stylesheet' href='/style.css'></head><body>";html += "<div class='navbar'>";
+        html += "<link rel='stylesheet' href='/style.css'></head><body>";
+        
+        // Навигация
+        html += "<div class='navbar'>";
         html += "<a href='/' class='nav-btn'>Самогон OS</a>";
         html += "<a href='/settings' class='nav-btn active'>Настройки</a>";
-        html += "<a href='/debug' class='nav-btn'>Debug</a>"; // Изменено
+        html += "<a href='/debug' class='nav-btn'>Debug</a>";
         html += "</div>";
-        html += "<div class='container'><div class='settings-card'>";
+        
+        html += "<div class='container'>";
+
+        // ==========================================
+        // 1. КАРТОЧКА ДАТЧИКОВ
+        // ==========================================
+        html += "<div class='settings-card'>";
         
         for(int i=0; i<MAX_SENSORS; i++) {
             bool hasAddr = false;
             String addrDisplay = "Сканировать";
+            
+            // Проверка адреса
             for(int b=0; b<8; b++) if(currentSensors[i].address[b] != 0) hasAddr = true;
+            
             if(hasAddr) {
                 addrDisplay = "";
                 for(int b=0; b<8; b++) { char buf[3]; sprintf(buf, "%02X", currentSensors[i].address[b]); addrDisplay += buf; }
@@ -172,28 +185,100 @@ void setupWebServer() {
             
             html += "<div class='config-row'>";
             html += "<span class='config-label'>" + String(DEFAULT_SENSOR_NAMES[i]) + "</span>";
+            
+            // Кнопка сканирования (адрес)
             html += "<button class='" + btnClass + "' id='s_btn_" + String(i) + "' onclick='openScanModal("+String(i)+")'>" + addrDisplay + "</button>";
+            
+            // Скрытое поле
             html += "<input type='hidden' id='s_addr_" + String(i) + "' value=''>";
-            html += "<button class='reset-btn' onclick='resetSensor("+String(i)+")'>&times;</button>";
+            
+            // Кнопка сброса
+            html += "<button class='reset-btn' onclick='resetSensor("+String(i)+")' title='Сбросить'>&times;</button>";
+            
+            // Тумблер (справа)
             html += "<label class='toggle-switch'><input type='checkbox' id='s_en_" + String(i) + "' " + checked + " " + disabled + " onchange='saveSensor("+String(i)+")'><span class='slider'></span></label>";
             html += "</div>";
         }
+        html += "</div>"; // Конец карточки датчиков
 
-        for(int i=0; i<MAX_RELAYS; i++) {
-            String checked = currentRelays[i].enabled ? "checked" : "";
-            html += "<div class='config-row'>";
-            html += "<span class='config-label'>" + String(DEFAULT_RELAY_NAMES[i]) + "</span>";
-            html += "<span style='flex:1; color:#777; font-size:0.8em; text-align:center;'>Пин: D1</span>";
-            html += "<label class='toggle-switch'><input type='checkbox' id='r_en_" + String(i) + "' " + checked + " onchange='saveRelay("+String(i)+")'><span class='slider'></span></label>";
-            html += "</div>";
-        }
+
+        // ==========================================
+        // 2. КАРТОЧКА РЕЛЕ И АВТОМАТИКИ
+        // ==========================================
+        html += "<div class='settings-card'>";
+        
+        // --- Основная строка реле ---
+        String rChecked = currentRelays[0].enabled ? "checked" : "";
+        html += "<div class='config-row'>";
+        html += "<span class='config-label' style='width:auto; flex:1; color:#fff; font-size:1em;'>" + String(DEFAULT_RELAY_NAMES[0]) + "</span>";
+        html += "<label class='toggle-switch'><input type='checkbox' id='r_en_0' " + rChecked + " onchange='saveRelay(0)'><span class='slider'></span></label>";
         html += "</div>";
 
-        html += "<div class='update-card'><form method='POST' action='/update' enctype='multipart/form-data'>";
+        // Получаем ссылку на сценарий для удобства
+        RelayConfig::Scenario &sc = currentRelays[0].scenario;
+
+        // --- БЛОК АВТО-ВКЛ ---
+        // Используем config-row для выравнивания, но убираем нижнюю границу, если это не последний элемент
+        String aonChecked = sc.autoOn ? "checked" : "";
+        html += "<div class='config-row' style='border-bottom:none; margin-bottom:5px; padding-bottom:0;'>";
+        html += "<span class='txt-blue' style='flex:1; font-size:0.9em;'>АвтоВКЛ, если T ниже</span>";
+        html += "<label class='toggle-switch'><input type='checkbox' id='sc_aon' " + aonChecked + " onchange='saveScenario()'><span class='slider'></span></label>";
+        html += "</div>";
+
+        // Подпункты Авто-ВКЛ (Датчик + Порог)
+        // Оборачиваем в div с отступом слева, чтобы визуально показать вложенность
+        html += "<div style='display:flex; gap:8px; margin-left:85px; margin-bottom:15px;'>";
+        html += "<select id='sc_son' class='setting-input' style='flex:1;' onchange='saveScenario()'>";
+        html += "<option value='-1'>-- Датчик --</option>";
+        for(int s=0; s<MAX_SENSORS; s++) {
+            if(currentSensors[s].enabled) {
+                String sel = (sc.sensorOnIdx == s) ? "selected" : "";
+                html += "<option value='" + String(s) + "' " + sel + ">" + String(DEFAULT_SENSOR_NAMES[s]) + "</option>";
+            }
+        }
+        html += "</select>";
+        html += "<input type='number' id='sc_ton' class='setting-input' style='width:70px;' value='" + String(sc.tempOn, 1) + "' step='0.5' onchange='saveScenario()' placeholder='°C'>";
+        html += "</div>";
+
+
+        // --- БЛОК АВТО-ВЫКЛ ---
+        String aofChecked = sc.autoOff ? "checked" : "";
+        html += "<div class='config-row' style='border-bottom:none; margin-bottom:5px; padding-bottom:0;'>";
+        html += "<span class='txt-red' style='flex:1; font-size:0.9em;'>АвтоВЫКЛ, если T выше</span>";
+        html += "<label class='toggle-switch'><input type='checkbox' id='sc_aof' " + aofChecked + " onchange='saveScenario()'><span class='slider'></span></label>";
+        html += "</div>";
+
+        // Подпункты Авто-ВЫКЛ
+        html += "<div style='display:flex; gap:8px; margin-left:85px;'>";
+        html += "<select id='sc_sof' class='setting-input' style='flex:1;' onchange='saveScenario()'>";
+        html += "<option value='-1'>-- Датчик --</option>";
+        for(int s=0; s<MAX_SENSORS; s++) {
+            if(currentSensors[s].enabled) {
+                String sel = (sc.sensorOffIdx == s) ? "selected" : "";
+                html += "<option value='" + String(s) + "' " + sel + ">" + String(DEFAULT_SENSOR_NAMES[s]) + "</option>";
+            }
+        }
+        html += "</select>";
+        html += "<input type='number' id='sc_tof' class='setting-input' style='width:70px;' value='" + String(sc.tempOff, 1) + "' step='0.5' onchange='saveScenario()' placeholder='°C'>";
+        html += "</div>";
+
+        html += "</div>"; // Конец карточки реле
+
+
+        // ==========================================
+        // 3. ОБНОВЛЕНИЕ ПРОШИВКИ
+        // ==========================================
+        html += "<div class='update-card'>";
+        html += "<form method='POST' action='/update' enctype='multipart/form-data'>";
         html += "<input type='file' name='update' accept='.bin' required class='update-input-file'><br>";
-        html += "<button type='submit' class='update-btn'>Обновить ПО</button></form></div>";
+        html += "<button type='submit' class='update-btn'>Обновить ПО</button>";
+        html += "</form></div>";
+
         html += "<div class='footer'>Samogon OS <span>" + String(SAMOGON_OS_VERSION) + "</span></div>";
 
+        // ==========================================
+        // МОДАЛЬНОЕ ОКНО И СКРИПТЫ
+        // ==========================================
         html += "<div id='scanModal' class='modal'><div class='modal-content'>";
         html += "<div class='modal-title'>Поиск датчиков</div>";
         html += "<ul class='addr-list' id='addrList'></ul>";
@@ -201,15 +286,67 @@ void setupWebServer() {
         html += "</div></div>";
 
         html += "<script>";
+        // Переменные
         html += "let scanInterval=null,currentSensorIdx=-1,foundAddresses=new Set();";
+        
+        // Сканирование
         html += "function openScanModal(idx){currentSensorIdx=idx;foundAddresses.clear();document.getElementById('addrList').innerHTML='';document.getElementById('scanModal').style.display='block';scanInterval=setInterval(()=>{fetch('/api/scan').then(r=>r.json()).then(d=>{d.forEach(addr=>{if(!foundAddresses.has(addr)){foundAddresses.add(addr);let li=document.createElement('li');li.className='addr-item';li.innerText=addr;li.onclick=function(){selectAddress(addr)};document.getElementById('addrList').appendChild(li)}})})},300)}";
+        
+        // Выбор адреса
         html += "function selectAddress(addr){if(currentSensorIdx===-1)return;document.getElementById('s_addr_'+currentSensorIdx).value=addr;let btn=document.getElementById('s_btn_'+currentSensorIdx);btn.innerText=addr;btn.classList.add('has-addr');let chk=document.getElementById('s_en_'+currentSensorIdx);chk.disabled=false;saveSensor(currentSensorIdx);closeScanModal()}";
+        
+        // Сброс
         html += "function resetSensor(idx){if(!confirm('Сбросить?'))return;document.getElementById('s_addr_'+idx).value='';let btn=document.getElementById('s_btn_'+idx);btn.innerText='Сканировать';btn.classList.remove('has-addr');let chk=document.getElementById('s_en_'+idx);chk.checked=false;chk.disabled=true;saveSensor(idx)}";
+        
+        // Закрытие модалки
         html += "function closeScanModal(){if(scanInterval){clearInterval(scanInterval);scanInterval=null}document.getElementById('scanModal').style.display='none';currentSensorIdx=-1}";
+        
+        // Сохранение датчика
         html += "function saveSensor(i){fetch('/api/sensor/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({a:document.getElementById('s_addr_'+i).value,e:document.getElementById('s_en_'+i).checked,i:i})})}";
+        
+        // Сохранение реле
         html += "function saveRelay(i){fetch('/api/relay/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({e:document.getElementById('r_en_'+i).checked,i:i})})}";
+        
+        // Сохранение сценария        
+        html += "function saveScenario(){";
+        
+        // Получаем значения
+        html += "let aon = document.getElementById('sc_aon').checked;";
+        html += "let son = parseInt(document.getElementById('sc_son').value);";
+        html += "let aof = document.getElementById('sc_aof').checked;";
+        html += "let sof = parseInt(document.getElementById('sc_sof').value);";
+        
+        // Проверка Авто-ВКЛ
+        html += "if(aon && son === -1){";
+        html += "alert('Для Авто-ВКЛ необходимо выбрать датчик!');";
+        html += "document.getElementById('sc_aon').checked = false;"; // Отключаем тумблер
+        html += "aon = false;";
+        html += "}";
+        
+        // Проверка Авто-ВЫКЛ
+        html += "if(aof && sof === -1){";
+        html += "alert('Для Авто-ВЫКЛ необходимо выбрать датчик!');";
+        html += "document.getElementById('sc_aof').checked = false;"; // Отключаем тумблер
+        html += "aof = false;";
+        html += "}";
+        
+        // Формируем и отправляем данные
+        html += "let data={i:0,";
+        html += "aon:aon,";
+        html += "son:son,";
+        html += "ton:parseFloat(document.getElementById('sc_ton').value),";
+        html += "aof:aof,";
+        html += "sof:sof,";
+        html += "tof:parseFloat(document.getElementById('sc_tof').value)};";
+        
+        html += "fetch('/api/relay/scenario',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})}";
+        
+        // Загрузка сохраненных адресов при старте
         html += "function loadSavedAddrs(){fetch('/api/get_addrs').then(r=>r.json()).then(saved=>{for(let i=0;i<6;i++){if(saved[i]){document.getElementById('s_addr_'+i).value=saved[i];let btn=document.getElementById('s_btn_'+i);btn.innerText=saved[i];btn.classList.add('has-addr')}}})}";
-        html += "loadSavedAddrs();</script></body></html>";
+        
+        html += "loadSavedAddrs();";
+        html += "</script></body></html>";
+        
         server.send(200, "text/html; charset=utf-8", html);
     });
 
@@ -367,6 +504,49 @@ void setupWebServer() {
         }
         server.send(200);
     });  
+
+    // API: Сохранение сценария реле
+    server.on("/api/relay/scenario", HTTP_POST, []() {
+        if (server.hasArg("plain")) {
+            StaticJsonDocument<512> doc; deserializeJson(doc, server.arg("plain"));
+            int idx = doc["i"]; // Индекс реле (всегда 0)
+            
+            if(idx >= 0 && idx < MAX_RELAYS) {
+                RelayConfig::Scenario &sc = currentRelays[idx].scenario;
+                                                
+                // Читаем значения из запроса
+                bool reqAutoOn = doc["aon"];
+                int reqSensorOn = doc["son"];
+                
+                bool reqAutoOff = doc["aof"];
+                int reqSensorOff = doc["sof"];
+                
+                // --- ВАЛИДАЦИЯ НА СЕРВЕРЕ ---
+                
+                // Если хотят включить Авто-ВКЛ, но датчик не выбран (-1) -> запрещаем
+                if(reqAutoOn && reqSensorOn == -1) {
+                    reqAutoOn = false; 
+                }
+                
+                // Если хотят включить Авто-ВЫКЛ, но датчик не выбран (-1) -> запрещаем
+                if(reqAutoOff && reqSensorOff == -1) {
+                    reqAutoOff = false;
+                }
+
+                // Применяем безопасные значения
+                sc.autoOn = reqAutoOn;
+                sc.sensorOnIdx = reqSensorOn;
+                sc.tempOn = doc["ton"];
+                
+                sc.autoOff = reqAutoOff;
+                sc.sensorOffIdx = reqSensorOff;
+                sc.tempOff = doc["tof"];
+                
+                storage.saveConfig(currentSensors, currentRelays);
+            }
+        }
+        server.send(200);
+    });
     
     server.begin();
 }
