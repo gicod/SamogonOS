@@ -9,7 +9,7 @@
 #include "config.h"
 #include "storage.h"
 
-#define SAMOGON_OS_VERSION "v0.8.3"
+#define SAMOGON_OS_VERSION "v0.8.5"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
@@ -218,16 +218,17 @@ void setupWebServer() {
         RelayConfig::Scenario &sc = currentRelays[0].scenario;
 
         // --- БЛОК АВТО-ВКЛ ---
-        // Используем config-row для выравнивания, но убираем нижнюю границу, если это не последний элемент
-        String aonChecked = sc.autoOn ? "checked" : "";
-        html += "<div class='config-row' style='border-bottom:none; margin-bottom:5px; padding-bottom:0;'>";
-        html += "<span class='txt-blue' style='flex:1; font-size:0.9em;'>АвтоВКЛ, если T ниже</span>";
-        html += "<label class='toggle-switch'><input type='checkbox' id='sc_aon' " + aonChecked + " onchange='saveScenario()'><span class='slider'></span></label>";
+        
+        // 1. Заголовок по центру
+        html += "<div style='text-align:center; margin-top:15px;'>";
+        html += "<span class='txt-blue' style='font-size:0.9em; font-weight:bold;'>АвтоВКЛ, если T ниже</span>";
         html += "</div>";
-
-        // Подпункты Авто-ВКЛ (Датчик + Порог)
-        // Оборачиваем в div с отступом слева, чтобы визуально показать вложенность
-        html += "<div style='display:flex; gap:8px; margin-left:85px; margin-bottom:15px;'>";
+        
+        // 2. Строка управления: Датчик | Температура | Тумблер
+        String aonChecked = sc.autoOn ? "checked" : "";
+        html += "<div style='display:flex; align-items:center; gap:8px; margin-top:8px; margin-bottom:15px;'>";
+        
+        // Выбор датчика (растягивается)
         html += "<select id='sc_son' class='setting-input' style='flex:1;' onchange='saveScenario()'>";
         html += "<option value='-1'>-- Датчик --</option>";
         for(int s=0; s<MAX_SENSORS; s++) {
@@ -237,19 +238,26 @@ void setupWebServer() {
             }
         }
         html += "</select>";
-        html += "<input type='number' id='sc_ton' class='setting-input' style='width:70px;' value='" + String(sc.tempOn, 1) + "' step='0.5' onchange='saveScenario()' placeholder='°C'>";
+        
+        // Температура (фиксированная ширина)
+        html += "<input type='number' id='sc_ton' class='setting-input' style='width:65px; text-align:center;' value='" + String(sc.tempOn, 1) + "' step='0.5' onchange='saveScenario()' placeholder='°C'>";
+        
+        // Тумблер (справа)
+        html += "<label class='toggle-switch'><input type='checkbox' id='sc_aon' " + aonChecked + " onchange='saveScenario()'><span class='slider'></span></label>";
+        
         html += "</div>";
-
 
         // --- БЛОК АВТО-ВЫКЛ ---
-        String aofChecked = sc.autoOff ? "checked" : "";
-        html += "<div class='config-row' style='border-bottom:none; margin-bottom:5px; padding-bottom:0;'>";
-        html += "<span class='txt-red' style='flex:1; font-size:0.9em;'>АвтоВЫКЛ, если T выше</span>";
-        html += "<label class='toggle-switch'><input type='checkbox' id='sc_aof' " + aofChecked + " onchange='saveScenario()'><span class='slider'></span></label>";
+        // 1. Заголовок по центру
+        html += "<div style='text-align:center; margin-top:5px; padding-top:10px; border-top:1px solid #444;'>";
+        html += "<span class='txt-red' style='font-size:0.9em; font-weight:bold;'>АвтоВЫКЛ, если T выше</span>";
         html += "</div>";
-
-        // Подпункты Авто-ВЫКЛ
-        html += "<div style='display:flex; gap:8px; margin-left:85px;'>";
+        
+        // 2. Строка управления: Датчик | Температура | Тумблер
+        String aofChecked = sc.autoOff ? "checked" : "";
+        html += "<div style='display:flex; align-items:center; gap:8px; margin-top:8px;'>";
+        
+        // Выбор датчика
         html += "<select id='sc_sof' class='setting-input' style='flex:1;' onchange='saveScenario()'>";
         html += "<option value='-1'>-- Датчик --</option>";
         for(int s=0; s<MAX_SENSORS; s++) {
@@ -259,11 +267,15 @@ void setupWebServer() {
             }
         }
         html += "</select>";
-        html += "<input type='number' id='sc_tof' class='setting-input' style='width:70px;' value='" + String(sc.tempOff, 1) + "' step='0.5' onchange='saveScenario()' placeholder='°C'>";
+        
+        // Температура (фиксированная ширина)
+        html += "<input type='number' id='sc_ton' class='setting-input' style='width:65px; text-align:center;' value='" + String(sc.tempOff, 1) + "' step='0.5' onchange='saveScenario()' placeholder='°C'>";
+        
+        // Тумблер (справа)
+        html += "<label class='toggle-switch'><input type='checkbox' id='sc_aon' " + aofChecked + " onchange='saveScenario()'><span class='slider'></span></label>";
+        
         html += "</div>";
-
         html += "</div>"; // Конец карточки реле
-
 
         // ==========================================
         // 3. ОБНОВЛЕНИЕ ПРОШИВКИ
@@ -395,6 +407,18 @@ void setupWebServer() {
         
         html += "</div></div>";
 
+        // ==========================================
+        // НОВАЯ КАРТОЧКА: СИСТЕМНАЯ ИНФОРМАЦИЯ
+        // ==========================================
+        html += "<div class='dev-section'>";
+        html += "<div class='dev-title'>SYSTEM INFO</div>";
+        html += "<div class='dev-data' style='line-height: 1.6;'>";
+        
+        for(int i = 0; i < DEBUG_INFO_COUNT; i++) {
+            html += String(DEBUG_INFO[i]) + "<br>";
+        }
+        
+        html += "</div></div>";
         // 3. Кнопка очистки
         html += "<div class='dev-section' style='border-color: #e74c3c;'>";
         html += "<div class='dev-title' style='color: #e74c3c; border-color: #e74c3c;'>DANGER ZONE</div>";
