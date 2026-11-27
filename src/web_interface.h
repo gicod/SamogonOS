@@ -8,8 +8,10 @@
 #include <EEPROM.h>
 #include "config.h"
 #include "storage.h"
+#include "sensor_manager.h"
+#include "relay_controller.h"
 
-#define SAMOGON_OS_VERSION "v0.8.7"
+#define SAMOGON_OS_VERSION "v0.8.8"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
@@ -18,6 +20,8 @@ extern SensorConfig currentSensors[MAX_SENSORS];
 extern RelayConfig currentRelays[MAX_RELAYS];
 extern ConfigStorage storage;
 extern float currentTemps[MAX_SENSORS];
+extern SensorManager sensorManager;
+extern RelayController relayController;
 
 ESP8266HTTPUpdateServer httpUpdater;
 
@@ -269,10 +273,10 @@ void setupWebServer() {
         html += "</select>";
         
         // Температура (фиксированная ширина)
-        html += "<input type='number' id='sc_ton' class='setting-input' style='width:65px; text-align:center;' value='" + String(sc.tempOff, 1) + "' step='0.5' onchange='saveScenario()' placeholder='°C'>";
+        html += "<input type='number' id='sc_tof' class='setting-input' style='width:65px; text-align:center;' value='" + String(sc.tempOff, 1) + "' step='0.5' onchange='saveScenario()' placeholder='°C'>";
         
         // Тумблер (справа)
-        html += "<label class='toggle-switch'><input type='checkbox' id='sc_aon' " + aofChecked + " onchange='saveScenario()'><span class='slider'></span></label>";
+        html += "<label class='toggle-switch'><input type='checkbox' id='sc_aof' " + aofChecked + " onchange='saveScenario()'><span class='slider'></span></label>";
         
         html += "</div>";
         html += "</div>"; // Конец карточки реле
@@ -437,12 +441,10 @@ void setupWebServer() {
         storage.clearConfig(); 
         
         for(int i=0; i<MAX_SENSORS; i++) {
-            currentSensors[i].enabled = false;
-            for(int b=0; b<8; b++) currentSensors[i].address[b] = 0;
+            sensorManager.reset(i);
         }
         for(int i=0; i<MAX_RELAYS; i++) {
-            currentRelays[i].enabled = false;
-            currentRelays[i].state = false;
+            relayController.setEnabled(i, false);
         }
         
         server.send(200, "text/plain", "OK");
@@ -452,28 +454,17 @@ void setupWebServer() {
 
     // --- API ---
     server.on("/api/scan", []() {
-        sensors.requestTemperatures(); 
-        delay(50); 
-        String json="["; DeviceAddress addr; int c=0;
-        while(sensors.getAddress(addr, c)) {
-            if(c >= MAX_SENSORS) break;
-            if(c>0) json+=","; json+="\"";
-            for(int i=0;i<8;i++){ char b[3]; sprintf(b,"%02X",addr[i]); json+=b; }
-            json+="\""; c++;
-        }
-        json+="]"; server.send(200,"application/json",json);
+        server.send(200, "application/json", sensorManager.buildScanJson());
     });
 
     server.on("/api/get_addrs", []() {
         String json="[";
         for(int i=0; i<MAX_SENSORS; i++) {
-            if(i>0) json+=",";
-            String addr = ""; bool hasAddr = false;
-            for(int b=0; b<8; b++) {
-                if(currentSensors[i].address[b] != 0) hasAddr = true;
-                char buf[3]; sprintf(buf, "%02X", currentSensors[i].address[b]); addr += buf;
-            }
-            if(hasAddr) json += "\"" + addr + "\""; else json += "null";
+            if(i>0) json += ",";
+            String addr = sensorManager.addressToString(i);
+            bool hasAddr = addr != "0000000000000000";
+            if(hasAddr) json += "\"" + addr + "\"";
+            else json += "null";
         }
         json+="]"; server.send(200, "application/json", json);
     });
@@ -481,19 +472,22 @@ void setupWebServer() {
     // --- API: Сохранение датчика ---
     server.on("/api/sensor/update", HTTP_POST, []() {
         if (server.hasArg("plain")) {
-            StaticJsonDocument<256> doc; deserializeJson(doc, server.arg("plain"));
+            StaticJsonDocument<256> doc;
+            DeserializationError error = deserializeJson(doc, server.arg("plain"));
+            if (error || !doc["i"].is<int>() || !doc["e"].is<bool>() || !doc["a"].is<const char*>()) {
+                server.send(400, "text/plain", "Invalid JSON");
+                return;
+            }
             int idx = doc["i"];
             if(idx >= 0 && idx < MAX_SENSORS) {
-                currentSensors[idx].enabled = doc["e"];
                 String addr = doc["a"];
-                if(addr.length() == 16) {
-                    for(int b=0; b<8; b++) currentSensors[idx].address[b] = strtoul(addr.substring(b*2, b*2+2).c_str(), NULL, 16);
-                } else {
-                    for(int b=0; b<8; b++) currentSensors[idx].address[b] = 0;
-                    currentSensors[idx].enabled = false;
-                }
+                bool addressValid = sensorManager.setAddress(idx, addr);
+                sensorManager.setEnabled(idx, addressValid && doc["e"].as<bool>());
                 // Сохраняем ВЕСЬ конфиг в файл
                 storage.saveConfig(currentSensors, currentRelays);
+            } else {
+                server.send(400, "text/plain", "Invalid sensor index");
+                return;
             }
         }
         server.send(200);
@@ -502,16 +496,22 @@ void setupWebServer() {
     // --- API: Сохранение реле ---
     server.on("/api/relay/update", HTTP_POST, []() {
         if (server.hasArg("plain")) {
-            StaticJsonDocument<128> doc; deserializeJson(doc, server.arg("plain"));
+            StaticJsonDocument<128> doc;
+            DeserializationError error = deserializeJson(doc, server.arg("plain"));
+            if (error || !doc["i"].is<int>() || !doc["e"].is<bool>()) {
+                server.send(400, "text/plain", "Invalid JSON");
+                return;
+            }
             int idx = doc["i"];
             if(idx >= 0 && idx < MAX_RELAYS) {
                 bool newState = doc["e"];
-                if(currentRelays[idx].enabled != newState) {
-                    currentRelays[idx].enabled = newState;
-                    if(newState) { pinMode(PIN_RELAY_1, OUTPUT); digitalWrite(PIN_RELAY_1, LOW); currentRelays[idx].state = false; }
+                if(relayController.setEnabled(idx, newState)) {
                     // Сохраняем ВЕСЬ конфиг в файл
                     storage.saveConfig(currentSensors, currentRelays);
                 }
+            } else {
+                server.send(400, "text/plain", "Invalid relay index");
+                return;
             }
         }
         server.send(200);
@@ -522,9 +522,9 @@ void setupWebServer() {
         if(!server.hasArg("i")){server.send(400);return;}
         int idx=server.arg("i").toInt();
         if(idx>=0 && idx<MAX_RELAYS && currentRelays[idx].enabled){
-            currentRelays[idx].state=!currentRelays[idx].state;
-            digitalWrite(PIN_RELAY_1, currentRelays[idx].state);
-            storage.saveConfig(currentSensors, currentRelays); // Сохраняем состояние ВКЛ/ВЫКЛ
+            if(relayController.toggle(idx)) {
+                storage.saveConfig(currentSensors, currentRelays); // Сохраняем состояние ВКЛ/ВЫКЛ
+            }
         }
         server.send(200);
     });  
@@ -532,12 +532,22 @@ void setupWebServer() {
     // API: Сохранение сценария реле
     server.on("/api/relay/scenario", HTTP_POST, []() {
         if (server.hasArg("plain")) {
-            StaticJsonDocument<512> doc; deserializeJson(doc, server.arg("plain"));
+            StaticJsonDocument<512> doc;
+            DeserializationError error = deserializeJson(doc, server.arg("plain"));
+            if (error ||
+                !doc["i"].is<int>() ||
+                !doc["aon"].is<bool>() ||
+                !doc["son"].is<int>() ||
+                !doc["ton"].is<float>() ||
+                !doc["aof"].is<bool>() ||
+                !doc["sof"].is<int>() ||
+                !doc["tof"].is<float>()) {
+                server.send(400, "text/plain", "Invalid JSON");
+                return;
+            }
             int idx = doc["i"]; // Индекс реле (всегда 0)
             
             if(idx >= 0 && idx < MAX_RELAYS) {
-                RelayConfig::Scenario &sc = currentRelays[idx].scenario;
-                                                
                 // Читаем значения из запроса
                 bool reqAutoOn = doc["aon"];
                 int reqSensorOn = doc["son"];
@@ -557,15 +567,15 @@ void setupWebServer() {
                     reqAutoOff = false;
                 }
 
-                // Применяем безопасные значения
-                sc.autoOn = reqAutoOn;
-                sc.sensorOnIdx = reqSensorOn;
-                sc.tempOn = doc["ton"];
-                
-                sc.autoOff = reqAutoOff;
-                sc.sensorOffIdx = reqSensorOff;
-                sc.tempOff = doc["tof"];
-                
+                relayController.updateScenario(
+                    idx,
+                    reqAutoOn,
+                    reqSensorOn,
+                    doc["ton"].as<float>(),
+                    reqAutoOff,
+                    reqSensorOff,
+                    doc["tof"].as<float>());
+
                 storage.saveConfig(currentSensors, currentRelays);
             }
         }
