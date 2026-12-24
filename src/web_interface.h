@@ -10,18 +10,21 @@
 #include "storage.h"
 #include "sensor_manager.h"
 #include "relay_controller.h"
+#include "pump_controller.h"
 
-#define SAMOGON_OS_VERSION "v0.8.10"
+#define SAMOGON_OS_VERSION "v0.8.12"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
 extern DallasTemperature sensors;
 extern SensorConfig currentSensors[MAX_SENSORS];
 extern RelayConfig currentRelays[MAX_RELAYS];
+extern PumpConfig currentPump;
 extern ConfigStorage storage;
 extern float currentTemps[MAX_SENSORS];
 extern SensorManager sensorManager;
 extern RelayController relayController;
+extern PumpController pumpController;
 
 ESP8266HTTPUpdateServer httpUpdater;
 
@@ -141,11 +144,24 @@ void setupWebServer() {
             }
         }
 
+        if (currentPump.enabled) {
+            html += "<div class='widget-card'><div class='widget-name'>" + String(DEFAULT_PUMP_NAME) + "</div>";
+            html += "<div class='widget-value' style='font-size:1.5em;'>" +
+                    String(currentPump.dutyPercent) + "%</div></div>";
+        }
+
         html += "</div>";
         bool hasAny = false;
-        for(int i=0; i<MAX_SENSORS; i++) if(currentSensors[i].enabled) hasAny = true;
-        for(int i=0; i<MAX_RELAYS; i++) if(currentRelays[i].enabled) hasAny = true;
-        if(!hasAny) html += "<p style='text-align:center; color:#777; margin-top:50px;'>Нет активных устройств.</p>";
+        for (int i = 0; i < MAX_SENSORS; i++) {
+            if (currentSensors[i].enabled) hasAny = true;
+        }
+        for (int i = 0; i < MAX_RELAYS; i++) {
+            if (currentRelays[i].enabled) hasAny = true;
+        }
+        if (currentPump.enabled) hasAny = true;
+        if (!hasAny) {
+            html += "<p style='text-align:center; color:#777; margin-top:50px;'>Нет активных устройств.</p>";
+        }
         
         html += "</div><div class='footer'>Samogon OS <span>" + String(SAMOGON_OS_VERSION) + "</span></div>";
         html += "<script>function toggleRelay(i){fetch('/api/relay/toggle?i='+i).then(()=>setTimeout(()=>location.reload(),200))}setTimeout(()=>location.reload(),5000)</script></body></html>";
@@ -204,6 +220,21 @@ void setupWebServer() {
             html += "</div>";
         }
         html += "</div>"; // Конец карточки датчиков
+
+        html += "<div class='settings-card'>";
+        html += "<div class='config-row'>";
+        html += "<span class='config-label' style='width:auto; flex:1; color:#fff; font-size:1em;'>" + String(DEFAULT_PUMP_NAME) + "</span>";
+        html += "<label class='toggle-switch'><input type='checkbox' id='pump_enabled' " +
+                String(currentPump.enabled ? "checked" : "") +
+                " onchange='savePump()'><span class='slider'></span></label>";
+        html += "</div>";
+        html += "<div style='color:#aaa; font-size:0.85em; margin-bottom:8px;'>Процент включения насоса</div>";
+        html += "<input type='range' id='pump_duty' min='0' max='100' step='1' value='" +
+                String(currentPump.dutyPercent) +
+                "' style='width:100%; accent-color:#ff9f43;' oninput='updatePumpDuty(this.value)' onchange='savePump()'>";
+        html += "<div style='color:#ff9f43; font-weight:bold; margin-top:8px;'>";
+        html += "<span id='pump_duty_label'>" + String(currentPump.dutyPercent) + "%</span></div>";
+        html += "</div>";
 
 
         // ==========================================
@@ -322,6 +353,10 @@ void setupWebServer() {
         
         // Сохранение реле
         html += "function saveRelay(i){fetch('/api/relay/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({e:document.getElementById('r_en_'+i).checked,i:i})})}";
+
+        html += "function updatePumpDuty(value){document.getElementById('pump_duty_label').innerText=parseInt(value)+'%'}";
+        html += "function savePump(){fetch('/api/pump/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({e:document.getElementById('pump_enabled').checked,pct:parseInt(document.getElementById('pump_duty').value)})})}";
+        html += "updatePumpDuty(document.getElementById('pump_duty').value);";
         
         // Сохранение сценария        
         html += "function saveScenario(){";
@@ -446,6 +481,8 @@ void setupWebServer() {
         for(int i=0; i<MAX_RELAYS; i++) {
             relayController.setEnabled(i, false);
         }
+        pumpController.setEnabled(false);
+        pumpController.setDutyPercent(50);
         
         server.send(200, "text/plain", "OK");
         delay(500);
@@ -484,7 +521,7 @@ void setupWebServer() {
                 bool addressValid = sensorManager.setAddress(idx, addr);
                 sensorManager.setEnabled(idx, addressValid && doc["e"].as<bool>());
                 // Сохраняем ВЕСЬ конфиг в файл
-                storage.saveConfig(currentSensors, currentRelays);
+                storage.saveConfig(currentSensors, currentRelays, currentPump);
             } else {
                 server.send(400, "text/plain", "Invalid sensor index");
                 return;
@@ -507,7 +544,7 @@ void setupWebServer() {
                 bool newState = doc["e"];
                 if(relayController.setEnabled(idx, newState)) {
                     // Сохраняем ВЕСЬ конфиг в файл
-                    storage.saveConfig(currentSensors, currentRelays);
+                    storage.saveConfig(currentSensors, currentRelays, currentPump);
                 }
             } else {
                 server.send(400, "text/plain", "Invalid relay index");
@@ -516,6 +553,31 @@ void setupWebServer() {
         }
         server.send(200);
     });
+
+    server.on("/api/pump/update", HTTP_POST, []() {
+        if (!server.hasArg("plain")) {
+            server.send(400, "text/plain", "Missing JSON body");
+            return;
+        }
+
+        StaticJsonDocument<128> doc;
+        DeserializationError error = deserializeJson(doc, server.arg("plain"));
+        if (error || !doc["e"].is<bool>() || !doc["pct"].is<int>()) {
+            server.send(400, "text/plain", "Invalid JSON");
+            return;
+        }
+
+        int dutyPercent = doc["pct"];
+        if (dutyPercent < 0 || dutyPercent > 100) {
+            server.send(400, "text/plain", "Pump percentage must be between 0 and 100");
+            return;
+        }
+
+        pumpController.setDutyPercent(dutyPercent);
+        pumpController.setEnabled(doc["e"].as<bool>());
+        storage.saveConfig(currentSensors, currentRelays, currentPump);
+        server.send(200, "text/plain", "OK");
+    });
     
     // --- API: Переключение реле (тоже сохраняем состояние) ---
     server.on("/api/relay/toggle", []() {
@@ -523,7 +585,7 @@ void setupWebServer() {
         int idx=server.arg("i").toInt();
         if(idx>=0 && idx<MAX_RELAYS && currentRelays[idx].enabled){
             if(relayController.toggle(idx)) {
-                storage.saveConfig(currentSensors, currentRelays); // Сохраняем состояние ВКЛ/ВЫКЛ
+                storage.saveConfig(currentSensors, currentRelays, currentPump); // Сохраняем состояние ВКЛ/ВЫКЛ
             }
         }
         server.send(200);
@@ -576,7 +638,7 @@ void setupWebServer() {
                     reqSensorOff,
                     doc["tof"].as<float>());
 
-                storage.saveConfig(currentSensors, currentRelays);
+                storage.saveConfig(currentSensors, currentRelays, currentPump);
             }
         }
         server.send(200);

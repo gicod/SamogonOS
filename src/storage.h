@@ -26,7 +26,7 @@ public:
         Serial.println("[Storage] LittleFS Mounted Successfully");
     }
 
-    bool loadConfig(SensorConfig sensors[], RelayConfig relays[]) {
+    bool loadConfig(SensorConfig sensors[], RelayConfig relays[], PumpConfig &pump) {
         if (!LittleFS.exists(filename)) {
             Serial.println("[Storage] Config file not found. Using defaults.");
             return false;
@@ -98,11 +98,18 @@ public:
             rCount++;
         }
 
+        JsonObject pumpObj = jsonDoc["pump"];
+        if (!pumpObj.isNull()) {
+            pump.enabled = pumpObj["e"] | false;
+            int dutyPercent = pumpObj["pct"] | pump.dutyPercent;
+            pump.dutyPercent = static_cast<uint8_t>(constrain(dutyPercent, 0, 100));
+        }
+
         Serial.println("[Storage] Config loaded from " + String(filename));
         return true;
     }
 
-    void saveConfig(SensorConfig sensors[], RelayConfig relays[]) {
+    void saveConfig(SensorConfig sensors[], RelayConfig relays[], const PumpConfig &pump) {
         jsonDoc.clear();
 
         // --- Сохранение Датчиков ---
@@ -137,6 +144,10 @@ public:
             sc["sof"] = relays[i].scenario.sensorOffIdx;
             sc["tof"] = relays[i].scenario.tempOff;
         }
+
+        JsonObject pumpObj = jsonDoc.createNestedObject("pump");
+        pumpObj["e"] = pump.enabled;
+        pumpObj["pct"] = pump.dutyPercent;
 
         File file = LittleFS.open(filename, "w");
         if (!file) {
