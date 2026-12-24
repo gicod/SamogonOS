@@ -7,10 +7,22 @@
 
 class SensorManager {
 private:
+    enum {
+        POLL_INTERVAL_MS = 1000,
+        SENSOR_STAGGER_MS = 150
+    };
+
     DallasTemperature &sensors;
     SensorConfig (&configs)[MAX_SENSORS];
     float (&temperatures)[MAX_SENSORS];
-    unsigned long lastUpdate = 0;
+    unsigned long lastConversionStartedAt = 0;
+    unsigned long lastSensorReadAt = 0;
+    uint16_t conversionWaitMs = 0;
+    int nextSensorIndex = 0;
+    bool hasStartedConversion = false;
+    bool conversionPending = false;
+    bool readingSensors = false;
+    bool hasReadSensor = false;
 
 public:
     SensorManager(DallasTemperature &sensorBus,
@@ -22,6 +34,7 @@ public:
 
     void begin() {
         sensors.begin();
+        sensors.setWaitForConversion(false);
         for (int i = 0; i < MAX_SENSORS; i++) {
             temperatures[i] = -999.0;
         }
@@ -29,23 +42,57 @@ public:
 
     bool update() {
         unsigned long now = millis();
-        if (now - lastUpdate < 1000) {
-            return false;
-        }
-        lastUpdate = now;
 
-        sensors.requestTemperatures();
-        for (int i = 0; i < MAX_SENSORS; i++) {
-            if (configs[i].enabled) {
-                float temperature = sensors.getTempC(configs[i].address);
-                temperatures[i] = (temperature == DEVICE_DISCONNECTED_C)
+        if (conversionPending) {
+            if (now - lastConversionStartedAt < conversionWaitMs) {
+                return false;
+            }
+            conversionPending = false;
+            readingSensors = true;
+            nextSensorIndex = 0;
+            hasReadSensor = false;
+        }
+
+        if (readingSensors) {
+            if (hasReadSensor && now - lastSensorReadAt < SENSOR_STAGGER_MS) {
+                return false;
+            }
+
+            while (nextSensorIndex < MAX_SENSORS) {
+                int index = nextSensorIndex++;
+                if (!configs[index].enabled) {
+                    temperatures[index] = -999.0;
+                    continue;
+                }
+
+                float temperature = sensors.getTempC(configs[index].address);
+                temperatures[index] = (temperature == DEVICE_DISCONNECTED_C)
                     ? -999.0
                     : temperature;
-            } else {
-                temperatures[i] = -999.0;
+                lastSensorReadAt = now;
+                hasReadSensor = true;
+                break;
             }
+
+            if (nextSensorIndex >= MAX_SENSORS) {
+                readingSensors = false;
+                hasReadSensor = false;
+                return true;
+            }
+            return false;
         }
-        return true;
+
+        if (hasStartedConversion &&
+            now - lastConversionStartedAt < POLL_INTERVAL_MS) {
+            return false;
+        }
+
+        sensors.requestTemperatures();
+        lastConversionStartedAt = millis();
+        conversionWaitMs = sensors.millisToWaitForConversion();
+        hasStartedConversion = true;
+        conversionPending = true;
+        return false;
     }
 
     bool setAddress(int index, const String &address) {

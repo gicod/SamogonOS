@@ -4,7 +4,7 @@
 #include <Arduino.h>
 
 // --- Лимиты ---
-#define MAX_SENSORS 6
+#define MAX_SENSORS 5
 #define MAX_RELAYS 1 // У нас одно реле
 
 // --- Пины ---

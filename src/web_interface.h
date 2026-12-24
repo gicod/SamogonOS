@@ -11,7 +11,7 @@
 #include "sensor_manager.h"
 #include "relay_controller.h"
 
-#define SAMOGON_OS_VERSION "v0.8.8"
+#define SAMOGON_OS_VERSION "v0.8.10"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
