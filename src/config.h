@@ -21,7 +21,7 @@
 #define OTA_PASS     "samogon"
 
 // --- Имена ---
-const char* DEFAULT_SENSOR_NAMES[] = {"Датчик 1", "Датчик 2", "Датчик 3", "Датчик 4", "Датчик 5", "Датчик 6"};
+const char* DEFAULT_SENSOR_NAMES[] = {"Т Куб", "Т Царга", "Т Узел отбора", "Т Вода вход", "Т Вода выход"};
 const char* DEFAULT_RELAY_NAMES[] = {"Нагреватель"};
 const char* DEFAULT_PUMP_NAME = "Насос";
 

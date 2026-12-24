@@ -12,7 +12,7 @@
 #include "relay_controller.h"
 #include "pump_controller.h"
 
-#define SAMOGON_OS_VERSION "v0.8.12"
+#define SAMOGON_OS_VERSION "v0.8.15"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
@@ -62,7 +62,7 @@ const char MAIN_STYLE[] PROGMEM = R"rawliteral(
   .txt-blue { color: #3498db; font-weight: bold; }
   .txt-red { color: #e74c3c; font-weight: bold; }
 
-  .scan-btn { flex: 1; background: #222; color: #ff9f43; border: 1px solid #555; padding: 8px 5px; border-radius: 6px; font-size: 0.7em; cursor: pointer; text-align: center; font-family: monospace; overflow: hidden; white-space: nowrap; }
+  .scan-btn { flex: 1; min-width: 0; background: #222; color: #ff9f43; border: 1px solid #555; padding: 8px 5px; border-radius: 6px; font-size: 0.7em; cursor: pointer; text-align: center; font-family: monospace; overflow: hidden; white-space: nowrap; }
   .scan-btn.has-addr { color: #fff; border-color: #444; }
   .reset-btn { background: transparent; border: 1px solid #555; color: #aaa; width: 30px; height: 30px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.2em; }
   .reset-btn:hover { border-color: #e74c3c; color: #e74c3c; }
