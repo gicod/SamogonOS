@@ -16,6 +16,7 @@
 #define PIN_RELAY_1  D1
 #define PIN_PUMP     D0
 #define PUMP_CYCLE_MS 3000
+#define HEATER_PWM_PERIOD_MS 1000
 
 // --- Wi-Fi ---
 #define AP_SSID      "SamogonOS-Setup"
@@ -24,7 +25,8 @@
 #define OTA_PASS     "samogon"
 
 // --- Имена ---
-const char* DEFAULT_SENSOR_NAMES[] = {"Т Куб", "Т Царга", "Т Отбор", "Т ТСА", "Т Слив", "Т Тест"};
+const char* DEFAULT_SENSOR_NAMES[] = {"🌡️ Куб", "🌡️ Царга", "🌡️ Отбор", "🌡️ ТСА", "🌡️ Слив", "🌡️ Тест"};
+const char* SENSOR_SELECTION_NAMES[] = {"Куб", "Царга", "Отбор", "ТСА", "Слив", "Тест"};
 const char* DEFAULT_RELAY_NAMES[] = {"Нагреватель"};
 const char* DEFAULT_PUMP_NAME = "Кран";
 const char* BUZZER_SCENARIO_NAMES[] = {
@@ -56,6 +58,7 @@ struct RelayConfig {
     int pin;      
     bool enabled; // Включено ли реле вообще (питание)
     bool state;   // Текущее состояние пина (HIGH/LOW)
+    uint8_t powerPercent;
     
     // --- НОВАЯ ЛОГИКА СЦЕНАРИЯ ---
     struct Scenario {

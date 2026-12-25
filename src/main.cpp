@@ -52,6 +52,7 @@ void setup() {
     currentRelays[0].pin = PIN_RELAY_1; // D1
     currentRelays[0].enabled = false;
     currentRelays[0].state = false;
+    currentRelays[0].powerPercent = 100;
     currentRelays[0].scenario.autoOn = false;
     currentRelays[0].scenario.sensorOnIdx = -1;
     currentRelays[0].scenario.tempOn = 0;
@@ -91,6 +92,7 @@ void loop() {
     wifiMgr.process();
     server.handleClient();
     pumpController.update();
+    relayController.update();
     buzzerController.process();
 
     if (sensorManager.update()) {

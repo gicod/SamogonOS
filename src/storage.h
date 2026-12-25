@@ -81,6 +81,9 @@ public:
             if (rCount >= MAX_RELAYS) break;
             relays[rCount].enabled = obj["e"].as<bool>();
             relays[rCount].state = obj["st"].as<bool>();
+            int powerPercent = obj["pct"] | relays[rCount].powerPercent;
+            relays[rCount].powerPercent = static_cast<uint8_t>(
+                constrain(powerPercent, 0, 100));
             
             // Читаем сценарий
             if (obj.containsKey("sc")) {
@@ -155,6 +158,7 @@ public:
             JsonObject obj = rArr.createNestedObject();
             obj["e"] = relays[i].enabled;
             obj["st"] = relays[i].state;
+            obj["pct"] = relays[i].powerPercent;
             
             // Сохраняем сценарий
             JsonObject sc = obj.createNestedObject("sc");

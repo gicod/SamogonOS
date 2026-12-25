@@ -13,7 +13,7 @@
 #include "pump_controller.h"
 #include "buzzer_controller.h"
 
-#define SAMOGON_OS_VERSION "v0.8.21"
+#define SAMOGON_OS_VERSION "v0.8.22"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
@@ -71,7 +71,7 @@ const char MAIN_STYLE[] PROGMEM = R"rawliteral(
   .txt-red { color: #fff; font-weight: bold; }
 
   .scan-btn { flex: 1; min-width: 0; background: #222; color: #ff9f43; border: 1px solid #555; padding: 8px 5px; border-radius: 6px; font-size: 0.7em; cursor: pointer; text-align: center; font-family: monospace; overflow: hidden; white-space: nowrap; }
-  .scan-btn.has-addr { color: #fff; border-color: #444; }
+  .scan-btn.has-addr { color: #ff9f43; border-color: #444; }
   .reset-btn { background: transparent; border: 1px solid #555; color: #aaa; width: 30px; height: 30px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.2em; }
   .reset-btn:hover { border-color: #e74c3c; color: #e74c3c; }
 
@@ -145,6 +145,8 @@ void setupWebServer() {
                 
                 html += "<div class='widget-card'>";
                 html += "<div class='widget-name'>" + String(DEFAULT_RELAY_NAMES[i]) + "</div>";
+                html += "<div class='widget-value' style='font-size:1.5em;'>" +
+                        String(currentRelays[i].powerPercent) + "%</div>";
                 
                 // Новые текстовые индикаторы
                 html += "<div class='auto-labels'>";
@@ -155,7 +157,6 @@ void setupWebServer() {
                     html += "<span class='lbl-auto-off'>АвтоВЫКЛ</span>";
                 }
                 html += "</div>";
-                
                 html += "<button class='btn-relay " + btnClass + "' onclick=\"toggleRelay(" + String(i) + ")\">" + (currentRelays[i].state?"ВКЛ":"ВЫКЛ") + "</button>";
                 html += "</div>";
             }
@@ -302,7 +303,7 @@ void setupWebServer() {
             html += "<div style='padding:10px 0; border-bottom:1px solid #444;'>";
             html += "<div class='config-row' style='justify-content:center; margin-bottom:8px; padding-bottom:8px;'>";
             html += "<span style='color:#fff; font-size:0.85em; font-weight:bold;'>" +
-                    String(BUZZER_SCENARIO_NAMES[i]) + ", если Т выше</span>";
+                    String(BUZZER_SCENARIO_NAMES[i]) + ", если 🌡️ выше</span>";
             html += "</div>";
 
             html += "<div style='display:flex; align-items:center; gap:8px;'>";
@@ -314,7 +315,7 @@ void setupWebServer() {
                 if (currentSensors[sensorIndex].enabled) {
                     String selected = scenario.sensorIndex == sensorIndex ? "selected" : "";
                     html += "<option value='" + String(sensorIndex) + "' " + selected + ">" +
-                            String(DEFAULT_SENSOR_NAMES[sensorIndex]) + "</option>";
+                            String(SENSOR_SELECTION_NAMES[sensorIndex]) + "</option>";
                 }
             }
             html += "</select>";
@@ -359,10 +360,16 @@ void setupWebServer() {
         
         // --- Основная строка реле ---
         String rChecked = currentRelays[0].enabled ? "checked" : "";
-        html += "<div class='config-row'>";
-        html += "<span class='config-label' style='width:auto; flex:1; color:#fff; font-size:1em;'>" + String(DEFAULT_RELAY_NAMES[0]) + "</span>";
-        html += "<label class='toggle-switch'><input type='checkbox' id='r_en_0' " + rChecked + " onchange='saveRelay(0)'><span class='slider'></span></label>";
+        html += "<div class='config-row' style='display:grid; grid-template-columns:1fr auto 1fr; align-items:center;'>";
+        html += "<span style='color:#fff; font-size:1em;'>" + String(DEFAULT_RELAY_NAMES[0]) + "</span>";
+        html += "<span id='heater_power_label' style='color:#ff9f43; font-weight:bold; text-align:center;'>" +
+                String(currentRelays[0].powerPercent) + "%</span>";
+        html += "<label class='toggle-switch' style='justify-self:end;'><input type='checkbox' id='r_en_0' " +
+                rChecked + " onchange='saveRelay(0)'><span class='slider'></span></label>";
         html += "</div>";
+        html += "<input type='range' id='heater_power' min='0' max='100' step='1' value='" +
+                String(currentRelays[0].powerPercent) +
+                "' style='width:100%; accent-color:#ff9f43;' oninput='updateHeaterPower(this.value)' onchange='saveHeaterPower()'>";
 
         // Получаем ссылку на сценарий для удобства
         RelayConfig::Scenario &sc = currentRelays[0].scenario;
@@ -371,7 +378,7 @@ void setupWebServer() {
         
         // 1. Заголовок по центру
         html += "<div style='text-align:center; margin-top:15px;'>";
-        html += "<span class='txt-blue' style='font-size:0.9em; font-weight:bold;'>АвтоВКЛ, если T ниже</span>";
+        html += "<span class='txt-blue' style='font-size:0.9em; font-weight:bold;'>АвтоВКЛ, если 🌡️ ниже</span>";
         html += "</div>";
         
         // 2. Строка управления: Датчик | Температура | Тумблер
@@ -384,7 +391,7 @@ void setupWebServer() {
         for(int s=0; s<MAX_SENSORS; s++) {
             if(currentSensors[s].enabled) {
                 String sel = (sc.sensorOnIdx == s) ? "selected" : "";
-                html += "<option value='" + String(s) + "' " + sel + ">" + String(DEFAULT_SENSOR_NAMES[s]) + "</option>";
+                html += "<option value='" + String(s) + "' " + sel + ">" + String(SENSOR_SELECTION_NAMES[s]) + "</option>";
             }
         }
         html += "</select>";
@@ -400,7 +407,7 @@ void setupWebServer() {
         // --- БЛОК АВТО-ВЫКЛ ---
         // 1. Заголовок по центру
         html += "<div style='text-align:center; margin-top:5px; padding-top:10px; border-top:1px solid #444;'>";
-        html += "<span class='txt-red' style='font-size:0.9em; font-weight:bold;'>АвтоВЫКЛ, если T выше</span>";
+        html += "<span class='txt-red' style='font-size:0.9em; font-weight:bold;'>АвтоВЫКЛ, если 🌡️ выше</span>";
         html += "</div>";
         
         // 2. Строка управления: Датчик | Температура | Тумблер
@@ -413,7 +420,7 @@ void setupWebServer() {
         for(int s=0; s<MAX_SENSORS; s++) {
             if(currentSensors[s].enabled) {
                 String sel = (sc.sensorOffIdx == s) ? "selected" : "";
-                html += "<option value='" + String(s) + "' " + sel + ">" + String(DEFAULT_SENSOR_NAMES[s]) + "</option>";
+                html += "<option value='" + String(s) + "' " + sel + ">" + String(SENSOR_SELECTION_NAMES[s]) + "</option>";
             }
         }
         html += "</select>";
@@ -459,7 +466,7 @@ void setupWebServer() {
         
         // Сброс
         html += "function selectTestMode(){if(currentSensorIdx>=0)activateTestMode(currentSensorIdx,true)}";
-        html += "function activateTestMode(idx,closeModal){fetch('/api/sensor/test?i='+idx,{method:'POST'}).then(r=>{if(!r.ok)throw new Error('test mode activation failed');return r.text()}).then(addr=>{document.getElementById('s_addr_'+idx).value=addr;let btn=document.getElementById('s_btn_'+idx);btn.innerText=idx===" +
+        html += "function activateTestMode(idx,closeModal){fetch('/api/sensor/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({i:idx})}).then(r=>{if(!r.ok)throw new Error('test mode activation failed');return r.text()}).then(addr=>{document.getElementById('s_addr_'+idx).value=addr;let btn=document.getElementById('s_btn_'+idx);btn.innerText=idx===" +
                 String(TEST_SENSOR_INDEX) + "?addr:'Тестирование';btn.dataset.simulated='true';btn.classList.add('has-addr');let chk=document.getElementById('s_en_'+idx);chk.disabled=false;chk.checked=true;if(closeModal)closeScanModal()}).catch(()=>alert('Не удалось включить тестовый режим датчика'))}";
 
         html += "function resetSensor(idx){if(!confirm('Сбросить?'))return;document.getElementById('s_addr_'+idx).value='';let btn=document.getElementById('s_btn_'+idx);btn.innerText=idx===" +
@@ -480,6 +487,8 @@ void setupWebServer() {
         html += "function updatePumpDuty(value){document.getElementById('pump_duty_label').innerText=parseInt(value)+'%'}";
         html += "function savePump(){fetch('/api/pump/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({e:document.getElementById('pump_enabled').checked,pct:parseInt(document.getElementById('pump_duty').value)})})}";
         html += "updatePumpDuty(document.getElementById('pump_duty').value);";
+        html += "function updateHeaterPower(value){document.getElementById('heater_power_label').innerText=parseInt(value)+'%'}";
+        html += "function saveHeaterPower(){fetch('/api/relay/power',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({i:0,pct:parseInt(document.getElementById('heater_power').value)})})}";
         
         // Сохранение сценария        
         html += "function saveScenario(){";
@@ -657,12 +666,19 @@ void setupWebServer() {
     });
 
     server.on("/api/sensor/test", HTTP_POST, []() {
-        if (!server.hasArg("i")) {
-            server.send(400, "text/plain", "Missing sensor index");
+        if (!server.hasArg("plain")) {
+            server.send(400, "text/plain", "Missing JSON body");
             return;
         }
 
-        int index = server.arg("i").toInt();
+        StaticJsonDocument<64> doc;
+        DeserializationError error = deserializeJson(doc, server.arg("plain"));
+        if (error || !doc["i"].is<int>()) {
+            server.send(400, "text/plain", "Invalid JSON");
+            return;
+        }
+
+        int index = doc["i"];
         if (index < 0 || index >= MAX_SENSORS) {
             server.send(400, "text/plain", "Invalid sensor index");
             return;
@@ -732,6 +748,32 @@ void setupWebServer() {
             }
         }
         server.send(200);
+    });
+
+    server.on("/api/relay/power", HTTP_POST, []() {
+        if (!server.hasArg("plain")) {
+            server.send(400, "text/plain", "Missing JSON body");
+            return;
+        }
+
+        StaticJsonDocument<128> doc;
+        DeserializationError error = deserializeJson(doc, server.arg("plain"));
+        if (error || !doc["i"].is<int>() || !doc["pct"].is<int>()) {
+            server.send(400, "text/plain", "Invalid JSON");
+            return;
+        }
+
+        int relayIndex = doc["i"];
+        int powerPercent = doc["pct"];
+        if (relayIndex < 0 || relayIndex >= MAX_RELAYS ||
+            powerPercent < 0 || powerPercent > 100) {
+            server.send(400, "text/plain", "Invalid heater power");
+            return;
+        }
+
+        relayController.setPowerPercent(relayIndex, powerPercent);
+        storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
+        server.send(200, "text/plain", "OK");
     });
 
     server.on("/api/buzzer/scenario", HTTP_POST, []() {
