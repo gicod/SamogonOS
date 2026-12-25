@@ -13,7 +13,7 @@
 #include "pump_controller.h"
 #include "buzzer_controller.h"
 
-#define SAMOGON_OS_VERSION "v0.8.22"
+#define SAMOGON_OS_VERSION "v0.8.23"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
@@ -44,6 +44,7 @@ const char MAIN_STYLE[] PROGMEM = R"rawliteral(
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   
   .widget-card { background: #3a3a3a; border-radius: 10px; padding: 15px; display: flex; flex-direction: column; justify-content: space-between; align-items: center; min-height: 80px; }
+  .heater-card, .pump-card { justify-content: flex-start; }
   .widget-name { color: #ffffff; font-size: 0.85em; font-weight: 600; margin-bottom: 8px; text-align: center; opacity: 0.9; }
   .widget-value { font-size: 1.2em; color: #ff9f43; font-weight: bold; text-align: center; }
   .widget-error { color: #e74c3c; font-size: 0.9em; }
@@ -72,9 +73,6 @@ const char MAIN_STYLE[] PROGMEM = R"rawliteral(
 
   .scan-btn { flex: 1; min-width: 0; background: #222; color: #ff9f43; border: 1px solid #555; padding: 8px 5px; border-radius: 6px; font-size: 0.7em; cursor: pointer; text-align: center; font-family: monospace; overflow: hidden; white-space: nowrap; }
   .scan-btn.has-addr { color: #ff9f43; border-color: #444; }
-  .reset-btn { background: transparent; border: 1px solid #555; color: #aaa; width: 30px; height: 30px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.2em; }
-  .reset-btn:hover { border-color: #e74c3c; color: #e74c3c; }
-
   .toggle-switch { position: relative; width: 40px; height: 22px; flex-shrink: 0; }
   .toggle-switch input { opacity: 0; width: 0; height: 0; }
   .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #555; transition: .4s; border-radius: 22px; }
@@ -143,7 +141,7 @@ void setupWebServer() {
             if(currentRelays[i].enabled) {
                 String btnClass = currentRelays[i].state ? "btn-on" : "btn-off";
                 
-                html += "<div class='widget-card'>";
+                html += "<div class='widget-card heater-card'>";
                 html += "<div class='widget-name'>" + String(DEFAULT_RELAY_NAMES[i]) + "</div>";
                 html += "<div class='widget-value' style='font-size:1.5em;'>" +
                         String(currentRelays[i].powerPercent) + "%</div>";
@@ -163,7 +161,7 @@ void setupWebServer() {
         }
 
         if (currentPump.enabled) {
-            html += "<div class='widget-card'><div class='widget-name'>" + String(DEFAULT_PUMP_NAME) + "</div>";
+            html += "<div class='widget-card pump-card'><div class='widget-name'>" + String(DEFAULT_PUMP_NAME) + "</div>";
             html += "<div class='widget-value' style='font-size:1.5em;'>" +
                     String(currentPump.dutyPercent) + "%</div></div>";
         }
@@ -245,12 +243,10 @@ void setupWebServer() {
                 html += "<div class='config-row'>";
                 html += "<span class='config-label'>" + String(DEFAULT_SENSOR_NAMES[i]) + "</span>";
                 html += "<button class='" + btnClass + "' id='s_btn_" + String(i) +
-                        "' data-simulated='true' onclick='activateTestMode(" + String(i) +
-                        ",false)'>" + addrDisplay + "</button>";
+                        "' data-simulated='true' onclick='openScanModal(" + String(i) +
+                        ")'>" + addrDisplay + "</button>";
                 html += "<input type='hidden' id='s_addr_" + String(i) + "' value='" +
                         storedAddress + "'>";
-                html += "<button class='reset-btn' onclick='resetSensor(" + String(i) +
-                        ")' title='Сбросить'>&times;</button>";
                 html += "<label class='toggle-switch'><input type='checkbox' id='s_en_" +
                         String(i) + "' " + checked + " " + disabled +
                         " onchange='saveSensor(" + String(i) +
@@ -286,9 +282,6 @@ void setupWebServer() {
             
             // Скрытое поле
             html += "<input type='hidden' id='s_addr_" + String(i) + "' value=''>";
-            
-            // Кнопка сброса
-            html += "<button class='reset-btn' onclick='resetSensor("+String(i)+")' title='Сбросить'>&times;</button>";
             
             // Тумблер (справа)
             html += "<label class='toggle-switch'><input type='checkbox' id='s_en_" + String(i) + "' " + checked + " " + disabled + " onchange='saveSensor("+String(i)+")'><span class='slider'></span></label>";
@@ -459,19 +452,21 @@ void setupWebServer() {
         html += "let scanInterval=null,currentSensorIdx=-1,foundAddresses=new Set();";
         
         // Сканирование
-        html += "function openScanModal(idx){currentSensorIdx=idx;foundAddresses.clear();let list=document.getElementById('addrList');list.innerHTML='';let testOption=document.createElement('li');testOption.className='addr-item';testOption.innerText='Тестирование';testOption.onclick=selectTestMode;list.appendChild(testOption);document.getElementById('scanModal').style.display='block';scanInterval=setInterval(()=>{fetch('/api/scan').then(r=>r.json()).then(d=>{d.forEach(addr=>{if(!foundAddresses.has(addr)){foundAddresses.add(addr);let li=document.createElement('li');li.className='addr-item';li.innerText=addr;li.onclick=function(){selectAddress(addr)};list.appendChild(li)}})})},300)}";
+        html += "function openScanModal(idx){currentSensorIdx=idx;foundAddresses.clear();if(scanInterval){clearInterval(scanInterval);scanInterval=null}let list=document.getElementById('addrList');list.innerHTML='';let testOption=document.createElement('li');testOption.className='addr-item';testOption.innerText='Тестирование';testOption.onclick=selectTestMode;list.appendChild(testOption);let resetOption=document.createElement('li');resetOption.className='addr-item';resetOption.innerText='Сбросить датчик';resetOption.onclick=selectResetSensor;list.appendChild(resetOption);document.getElementById('scanModal').style.display='block';if(idx<" +
+                String(PHYSICAL_SENSOR_COUNT) + "){scanInterval=setInterval(()=>{fetch('/api/scan').then(r=>r.json()).then(d=>{d.forEach(addr=>{if(!foundAddresses.has(addr)){foundAddresses.add(addr);let li=document.createElement('li');li.className='addr-item';li.innerText=addr;li.onclick=function(){selectAddress(addr)};list.appendChild(li)}})})},300)}}";
         
         // Выбор адреса
         html += "function selectAddress(addr){if(currentSensorIdx===-1)return;document.getElementById('s_addr_'+currentSensorIdx).value=addr;let btn=document.getElementById('s_btn_'+currentSensorIdx);btn.innerText=addr;btn.dataset.simulated='false';btn.classList.add('has-addr');let chk=document.getElementById('s_en_'+currentSensorIdx);chk.disabled=false;saveSensor(currentSensorIdx);closeScanModal()}";
         
         // Сброс
         html += "function selectTestMode(){if(currentSensorIdx>=0)activateTestMode(currentSensorIdx,true)}";
+        html += "function selectResetSensor(){if(currentSensorIdx>=0)resetSensor(currentSensorIdx,true)}";
         html += "function activateTestMode(idx,closeModal){fetch('/api/sensor/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({i:idx})}).then(r=>{if(!r.ok)throw new Error('test mode activation failed');return r.text()}).then(addr=>{document.getElementById('s_addr_'+idx).value=addr;let btn=document.getElementById('s_btn_'+idx);btn.innerText=idx===" +
                 String(TEST_SENSOR_INDEX) + "?addr:'Тестирование';btn.dataset.simulated='true';btn.classList.add('has-addr');let chk=document.getElementById('s_en_'+idx);chk.disabled=false;chk.checked=true;if(closeModal)closeScanModal()}).catch(()=>alert('Не удалось включить тестовый режим датчика'))}";
 
-        html += "function resetSensor(idx){if(!confirm('Сбросить?'))return;document.getElementById('s_addr_'+idx).value='';let btn=document.getElementById('s_btn_'+idx);btn.innerText=idx===" +
+        html += "function resetSensor(idx,closeModal){if(!confirm('Сбросить датчик?'))return;document.getElementById('s_addr_'+idx).value='';let btn=document.getElementById('s_btn_'+idx);btn.innerText=idx===" +
                 String(TEST_SENSOR_INDEX) + "?'Случайный адрес':'Сканировать';btn.dataset.simulated=idx===" +
-                String(TEST_SENSOR_INDEX) + "?'true':'false';btn.classList.remove('has-addr');let chk=document.getElementById('s_en_'+idx);chk.checked=false;chk.disabled=true;saveSensor(idx)}";
+                String(TEST_SENSOR_INDEX) + "?'true':'false';btn.classList.remove('has-addr');let chk=document.getElementById('s_en_'+idx);chk.checked=false;chk.disabled=true;saveSensor(idx);if(closeModal)closeScanModal()}";
         
         // Закрытие модалки
         html += "function closeScanModal(){if(scanInterval){clearInterval(scanInterval);scanInterval=null}document.getElementById('scanModal').style.display='none';currentSensorIdx=-1}";
