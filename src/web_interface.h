@@ -13,7 +13,7 @@
 #include "pump_controller.h"
 #include "buzzer_controller.h"
 
-#define SAMOGON_OS_VERSION "v0.8.23"
+#define SAMOGON_OS_VERSION "v0.8.24"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
@@ -114,9 +114,9 @@ void setupWebServer() {
         String html = "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1'>";
         html += "<link rel='stylesheet' href='/style.css'></head><body>";
         html += "<div class='navbar'>";
-        html += "<a href='/' class='nav-btn active'>Самогон OS</a>";
+        html += "<a href='/' class='nav-btn active'>Самогон ОС</a>";
         html += "<a href='/settings' class='nav-btn'>Настройки</a>";
-        html += "<a href='/debug' class='nav-btn'>Debug</a>"; // Изменено
+        html += "<a href='/debug' class='nav-btn'>Система</a>"; // Изменено
         html += "</div>";
         html += "<div class='container'><div class='grid'>";
 
@@ -204,7 +204,7 @@ void setupWebServer() {
             html += "<p style='text-align:center; color:#777; margin-top:50px;'>Нет активных устройств.</p>";
         }
         
-        html += "</div><div class='footer'>Samogon OS <span>" + String(SAMOGON_OS_VERSION) + "</span></div>";
+        html += "</div><div class='footer'>&copy; 2026 Samogon OS <span>" + String(SAMOGON_OS_VERSION) + "</span></div>";
         html += "<script>function toggleRelay(i){fetch('/api/relay/toggle?i='+i).then(()=>setTimeout(()=>location.reload(),200))}function acknowledgeBuzzer(i){fetch('/api/buzzer/ack?i='+i,{method:'POST'}).then(()=>location.reload())}function adjustTestTemperature(i,delta){fetch('/api/test-temperature?i='+i+'&delta='+delta,{method:'POST'}).then(r=>{if(r.ok)location.reload();else alert('Не удалось изменить температуру')})}setTimeout(()=>location.reload(),5000)</script></body></html>";
         server.send(200, "text/html; charset=utf-8", html);
     });
@@ -216,9 +216,9 @@ void setupWebServer() {
         
         // Навигация
         html += "<div class='navbar'>";
-        html += "<a href='/' class='nav-btn'>Самогон OS</a>";
+        html += "<a href='/' class='nav-btn'>Самогон ОС</a>";
         html += "<a href='/settings' class='nav-btn active'>Настройки</a>";
-        html += "<a href='/debug' class='nav-btn'>Debug</a>";
+        html += "<a href='/debug' class='nav-btn'>Система</a>";
         html += "</div>";
         
         html += "<div class='container'>";
@@ -436,7 +436,7 @@ void setupWebServer() {
         html += "<button type='submit' class='update-btn'>Обновить ПО</button>";
         html += "</form></div>";
 
-        html += "<div class='footer'>Samogon OS <span>" + String(SAMOGON_OS_VERSION) + "</span></div>";
+        html += "<div class='footer'>&copy; 2026 Samogon OS <span>" + String(SAMOGON_OS_VERSION) + "</span></div>";
 
         // ==========================================
         // МОДАЛЬНОЕ ОКНО И СКРИПТЫ
@@ -534,9 +534,9 @@ void setupWebServer() {
         html += "<link rel='stylesheet' href='/style.css'></head><body>";
         
         html += "<div class='navbar'>";
-        html += "<a href='/' class='nav-btn'>Самогон OS</a>";
+        html += "<a href='/' class='nav-btn'>Самогон ОС</a>";
         html += "<a href='/settings' class='nav-btn'>Настройки</a>";
-        html += "<a href='/debug' class='nav-btn active'>Debug</a>"; // Активная кнопка, обычный цвет
+        html += "<a href='/debug' class='nav-btn active'>Система</a>"; // Активная кнопка, обычный цвет
         html += "</div>";
         
         html += "<div class='container'>";
@@ -592,7 +592,7 @@ void setupWebServer() {
         html += "<button class='btn-danger' onclick='clearConfig()'>СТЕРЕТЬ НАСТРОЙКИ</button>";
         html += "</div>";
 
-        html += "<div class='footer'>Samogon OS <span>" + String(SAMOGON_OS_VERSION) + "</span></div>";
+        html += "<div class='footer'>&copy; 2026 Samogon OS <span>" + String(SAMOGON_OS_VERSION) + "</span></div>";
         html += "<script>function clearConfig(){if(confirm('Удалить файл настроек?')){fetch('/api/config/clear').then(()=>{alert('Файл удален. Перезагрузка...');setTimeout(()=>location.href='/',2000)})}}</script>";
         html += "</body></html>";
         server.send(200, "text/html; charset=utf-8", html);

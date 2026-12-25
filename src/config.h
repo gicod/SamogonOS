@@ -38,9 +38,9 @@ const char* BUZZER_SCENARIO_NAMES[] = {
 // --- Отладочная информация для экрана Debug ---
 const char* DEBUG_INFO[] = {
     "Пин датчиков: D2 (OneWire)",
-    "Пин реле: D1",
-    "Пин крана: D0 (GPIO16), активный HIGH",
-    "Пин динамика: D7",
+    "Пин реле: D1, активный HIGH",
+    "Пин крана: D0, активный HIGH",
+    "Пин динамика: D7, активный HIGH",
     "OTA Логин: admin",
     "OTA Пароль: samogon"
 };
