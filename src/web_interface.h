@@ -13,7 +13,7 @@
 #include "pump_controller.h"
 #include "buzzer_controller.h"
 
-#define SAMOGON_OS_VERSION "v0.8.28"
+#define SAMOGON_OS_VERSION "v0.8.29"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
@@ -446,17 +446,17 @@ void setupWebServer() {
 
         html += "<script>";
         // Переменные
-        html += "let scanInterval=null,currentSensorIdx=-1,foundAddresses=new Set();";
+        html += "let scanInterval=null,currentSensorIdx=-1,foundAddresses=new Set(),scanRequestInFlight=false;";
         
         // Сканирование
         html += "function openScanModal(idx){currentSensorIdx=idx;foundAddresses.clear();if(scanInterval){clearInterval(scanInterval);scanInterval=null}let list=document.getElementById('addrList');list.innerHTML='';let testOption=document.createElement('li');testOption.className='addr-item';testOption.innerText='Тестирование';testOption.onclick=selectTestMode;list.appendChild(testOption);let resetOption=document.createElement('li');resetOption.className='addr-item';resetOption.innerText='Сбросить датчик';resetOption.onclick=selectResetSensor;list.appendChild(resetOption);document.getElementById('scanModal').style.display='block';if(idx<" +
-                String(PHYSICAL_SENSOR_COUNT) + "){scanInterval=setInterval(()=>{fetch('/api/scan').then(r=>r.json()).then(d=>{d.forEach(addr=>{if(!foundAddresses.has(addr)){foundAddresses.add(addr);let li=document.createElement('li');li.className='addr-item';li.innerText=addr;li.onclick=function(){selectAddress(addr)};list.appendChild(li)}})})},300)}}";
+                String(PHYSICAL_SENSOR_COUNT) + "){scanInterval=setInterval(()=>{if(scanRequestInFlight)return;scanRequestInFlight=true;fetch('/api/scan').then(r=>r.json()).then(d=>{d.forEach(addr=>{if(!foundAddresses.has(addr)){foundAddresses.add(addr);let li=document.createElement('li');li.className='addr-item';li.innerText=addr;li.onclick=function(){selectAddress(addr)};list.appendChild(li)}});scanRequestInFlight=false}).catch(error=>{scanRequestInFlight=false;console.error('Sensor scan failed:',error)})},300)}}";
         
         // Выбор адреса
         html += "function selectAddress(addr){if(currentSensorIdx===-1)return;document.getElementById('s_addr_'+currentSensorIdx).value=addr;let btn=document.getElementById('s_btn_'+currentSensorIdx);btn.innerText=addr;btn.dataset.simulated='false';btn.classList.add('has-addr');let chk=document.getElementById('s_en_'+currentSensorIdx);chk.disabled=false;saveSensor(currentSensorIdx);closeScanModal()}";
         
         // Сброс
-        html += "function selectTestMode(){if(currentSensorIdx>=0)activateTestMode(currentSensorIdx,true)}";
+        html += "function selectTestMode(){if(currentSensorIdx>=0){let idx=currentSensorIdx;closeScanModal();activateTestMode(idx,false)}}";
         html += "function selectResetSensor(){if(currentSensorIdx>=0)resetSensor(currentSensorIdx,true)}";
         html += "function activateTestMode(idx,closeModal){fetch('/api/sensor/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({i:idx})}).then(r=>{if(!r.ok)throw new Error('test mode activation failed');return r.text()}).then(addr=>{document.getElementById('s_addr_'+idx).value=addr;let btn=document.getElementById('s_btn_'+idx);btn.innerText=idx===" +
                 String(TEST_SENSOR_INDEX) + "?addr:'Тестирование';btn.dataset.simulated='true';btn.classList.add('has-addr');let chk=document.getElementById('s_en_'+idx);chk.disabled=false;chk.checked=true;if(closeModal)closeScanModal()}).catch(()=>alert('Не удалось включить тестовый режим датчика'))}";
@@ -607,6 +607,7 @@ void setupWebServer() {
 
     // --- API ---
     server.on("/api/scan", []() {
+        server.sendHeader("Cache-Control", "no-store");
         server.send(200, "application/json", sensorManager.buildScanJson());
     });
 
