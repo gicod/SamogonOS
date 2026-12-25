@@ -13,7 +13,7 @@
 #include "pump_controller.h"
 #include "buzzer_controller.h"
 
-#define SAMOGON_OS_VERSION "v0.8.20"
+#define SAMOGON_OS_VERSION "v0.8.21"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
@@ -50,6 +50,9 @@ const char MAIN_STYLE[] PROGMEM = R"rawliteral(
   .btn-relay { width: 100%; padding: 8px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; margin-top: 5px; }
   .btn-off { background: #ffffff; color: #2d2d2d; }
   .btn-on { background: #e74c3c; color: #ffffff; }
+  .btn-relay:disabled { background: #555; color: #aaa; cursor: default; }
+  .speaker-buttons { display: flex; gap: 6px; width: 100%; }
+  .speaker-button { flex: 1; width: auto; min-width: 0; padding: 8px 2px; font-size: 1.2em; }
   .test-temp-controls { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; width: 100%; margin-top: 10px; }
   .test-temp-btn { background: #222; color: #ff9f43; border: 1px solid #555; border-radius: 6px; padding: 8px 2px; font-weight: bold; cursor: pointer; }
 
@@ -164,13 +167,28 @@ void setupWebServer() {
                     String(currentPump.dutyPercent) + "%</div></div>";
         }
 
+        bool speakerEnabled = false;
         for (int i = 0; i < BUZZER_SCENARIO_COUNT; i++) {
-            if (buzzerController.isAlarmActive(i)) {
-                html += "<div class='widget-card'><div class='widget-name'>" +
-                        String(BUZZER_SCENARIO_NAMES[i]) + "</div>";
-                html += "<button class='btn-relay btn-on' onclick='acknowledgeBuzzer(" +
-                        String(i) + ")'>Выключить тревогу</button></div>";
+            if (currentBuzzer.scenarios[i].enabled) {
+                speakerEnabled = true;
+                break;
             }
+        }
+        if (speakerEnabled) {
+            html += "<div class='widget-card'><div class='widget-name'>Динамик</div>";
+            html += "<div class='speaker-buttons'>";
+            for (int i = 0; i < BUZZER_SCENARIO_COUNT; i++) {
+                bool active = buzzerController.isAlarmActive(i);
+                html += "<button class='btn-relay speaker-button " +
+                        String(active ? "btn-on" : "btn-off") +
+                        "' " + String(active ? "" : "disabled") +
+                        " title='" + String(BUZZER_SCENARIO_NAMES[i]) +
+                        "' aria-label='" + String(BUZZER_SCENARIO_NAMES[i]) +
+                        "' onclick='acknowledgeBuzzer(" + String(i) + ")'>" +
+                        String(BUZZER_SCENARIO_NAMES[i]) + "</button>";
+            }
+            html += "</div>";
+            html += "</div>";
         }
 
         html += "</div>";
@@ -182,7 +200,7 @@ void setupWebServer() {
             if (currentRelays[i].enabled) hasAny = true;
         }
         if (currentPump.enabled) hasAny = true;
-        if (buzzerController.anyAlarmActive()) hasAny = true;
+        if (speakerEnabled) hasAny = true;
         if (!hasAny) {
             html += "<p style='text-align:center; color:#777; margin-top:50px;'>Нет активных устройств.</p>";
         }
@@ -278,7 +296,7 @@ void setupWebServer() {
         html += "</div>"; // Конец карточки датчиков
 
         html += "<div class='settings-card'>";
-        html += "<div style='color:#fff; font-size:1em; font-weight:bold; text-align:left; margin-bottom:8px;'>Бузер</div>";
+        html += "<div style='color:#fff; font-size:1em; font-weight:bold; text-align:left; margin-bottom:8px;'>Динамик</div>";
         for (int i = 0; i < BUZZER_SCENARIO_COUNT; i++) {
             BuzzerScenarioConfig &scenario = currentBuzzer.scenarios[i];
             html += "<div style='padding:10px 0; border-bottom:1px solid #444;'>";
@@ -302,7 +320,7 @@ void setupWebServer() {
             html += "</select>";
             html += "<input type='number' id='bz_threshold_" + String(i) +
                     "' value='" + String(scenario.threshold, 1) +
-                    "' step='0.5' min='-55' max='125' required aria-label='Порог температуры' style='width:82px; box-sizing:border-box; padding:8px 4px; text-align:center; background:#222; color:#ff9f43; border:1px solid #555; border-radius:6px;' onchange='saveBuzzer(" +
+                    "' step='0.5' min='-55' max='125' required aria-label='Температура срабатывания' style='width:82px; box-sizing:border-box; padding:8px 4px; text-align:center; background:#222; color:#ff9f43; border:1px solid #555; border-radius:6px;' onchange='saveBuzzer(" +
                     String(i) + ")'>";
             html += "<label class='toggle-switch'><input type='checkbox' id='bz_en_" +
                     String(i) + "' " + String(scenario.enabled ? "checked" : "") +
@@ -457,7 +475,7 @@ void setupWebServer() {
         // Сохранение реле
         html += "function saveRelay(i){fetch('/api/relay/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({e:document.getElementById('r_en_'+i).checked,i:i})})}";
 
-        html += "function saveBuzzer(i){let sensor=parseInt(document.getElementById('bz_sensor_'+i).value);let enabled=document.getElementById('bz_en_'+i).checked;if(enabled&&sensor<0){alert('Для сценария бузера выберите датчик');document.getElementById('bz_en_'+i).checked=false;enabled=false}fetch('/api/buzzer/scenario',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({i:i,e:enabled,s:sensor,t:parseFloat(document.getElementById('bz_threshold_'+i).value)})})}";
+        html += "function saveBuzzer(i){let sensor=parseInt(document.getElementById('bz_sensor_'+i).value);let enabled=document.getElementById('bz_en_'+i).checked;if(enabled&&sensor<0){alert('Для сценария динамика выберите датчик');document.getElementById('bz_en_'+i).checked=false;enabled=false}fetch('/api/buzzer/scenario',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({i:i,e:enabled,s:sensor,t:parseFloat(document.getElementById('bz_threshold_'+i).value)})})}";
 
         html += "function updatePumpDuty(value){document.getElementById('pump_duty_label').innerText=parseInt(value)+'%'}";
         html += "function savePump(){fetch('/api/pump/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({e:document.getElementById('pump_enabled').checked,pct:parseInt(document.getElementById('pump_duty').value)})})}";

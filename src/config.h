@@ -28,9 +28,9 @@ const char* DEFAULT_SENSOR_NAMES[] = {"Т Куб", "Т Царга", "Т Отбо
 const char* DEFAULT_RELAY_NAMES[] = {"Нагреватель"};
 const char* DEFAULT_PUMP_NAME = "Кран";
 const char* BUZZER_SCENARIO_NAMES[] = {
-    "Порог 1",
-    "Порог 2",
-    "Порог 3"
+    "🚨 1",
+    "🚨 2",
+    "🚨 3"
 };
 
 // --- Отладочная информация для экрана Debug ---
@@ -38,7 +38,7 @@ const char* DEBUG_INFO[] = {
     "Пин датчиков: D2 (OneWire)",
     "Пин реле: D1",
     "Пин крана: D0 (GPIO16), активный HIGH",
-    "Пин зуммера: D7",
+    "Пин динамика: D7",
     "OTA Логин: admin",
     "OTA Пароль: samogon"
 };
