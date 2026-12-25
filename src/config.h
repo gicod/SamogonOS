@@ -7,13 +7,12 @@
 #define PHYSICAL_SENSOR_COUNT 5
 #define TEST_SENSOR_INDEX PHYSICAL_SENSOR_COUNT
 #define MAX_SENSORS (PHYSICAL_SENSOR_COUNT + 1)
-#define MAX_RELAYS 1 // У нас одно реле
 #define BUZZER_SCENARIO_COUNT 3
 
 // --- Пины ---
 #define PIN_ONE_WIRE D2
 #define PIN_BUZZER   D7
-#define PIN_RELAY_1  D1
+#define PIN_HEATER   D1
 #define PIN_PUMP     D0
 #define PUMP_CYCLE_MS 3000
 #define HEATER_PWM_PERIOD_MS 1000
@@ -27,7 +26,7 @@
 // --- Имена ---
 const char* DEFAULT_SENSOR_NAMES[] = {"🌡️ Куб", "🌡️ Царга", "🌡️ Отбор", "🌡️ ТСА", "🌡️ Слив", "🌡️ Тест"};
 const char* SENSOR_SELECTION_NAMES[] = {"Куб", "Царга", "Отбор", "ТСА", "Слив", "Тест"};
-const char* DEFAULT_RELAY_NAMES[] = {"Нагреватель"};
+const char* DEFAULT_HEATER_NAME = "Нагреватель";
 const char* DEFAULT_PUMP_NAME = "Кран";
 const char* BUZZER_SCENARIO_NAMES[] = {
     "🚨 1",
@@ -38,7 +37,7 @@ const char* BUZZER_SCENARIO_NAMES[] = {
 // --- Отладочная информация для экрана Debug ---
 const char* DEBUG_INFO[] = {
     "Пин датчиков: D2 (OneWire)",
-    "Пин реле: D1, активный HIGH",
+    "Пин нагревателя: D1, активный HIGH",
     "Пин крана: D0, активный HIGH",
     "Пин динамика: D7, активный HIGH",
     "OTA Логин: admin",
@@ -54,21 +53,19 @@ struct SensorConfig {
     float simulatedTemperature;
 };
 
-struct RelayConfig {
+struct HeaterConfig {
     int pin;      
-    bool enabled; // Включено ли реле вообще (питание)
-    bool state;   // Текущее состояние пина (HIGH/LOW)
+    bool enabled;
+    bool state;
     uint8_t powerPercent;
     
-    // --- НОВАЯ ЛОГИКА СЦЕНАРИЯ ---
     struct Scenario {
-        bool autoOn;       // Тумблер Авто-ВКЛ
-        int sensorOnIdx;   // Датчик для ВКЛ
-        float tempOn;      // Порог ВКЛ
-        
-        bool autoOff;      // Тумблер Авто-ВЫКЛ
-        int sensorOffIdx;  // Датчик для ВЫКЛ
-        float tempOff;     // Порог ВЫКЛ
+        bool autoOn;
+        int sensorOnIdx;
+        float tempOn;
+        bool autoOff;
+        int sensorOffIdx;
+        float tempOff;
     } scenario;
 };
 

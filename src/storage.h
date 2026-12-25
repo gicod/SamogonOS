@@ -5,7 +5,7 @@
 #include <ArduinoJson.h>
 #include "config.h"
 
-// Буфер для конфигурации датчиков, реле, крана и динамика.
+// Буфер для конфигурации датчиков, нагревателя, крана и динамика.
 // Используем глобальный документ, чтобы не создавать его в стеке каждый раз.
 StaticJsonDocument<2048> jsonDoc; 
 
@@ -26,7 +26,7 @@ public:
         Serial.println("[Storage] LittleFS Mounted Successfully");
     }
 
-    bool loadConfig(SensorConfig sensors[], RelayConfig relays[], PumpConfig &pump, BuzzerConfig &buzzer) {
+    bool loadConfig(SensorConfig sensors[], HeaterConfig &heater, PumpConfig &pump, BuzzerConfig &buzzer) {
         if (!LittleFS.exists(filename)) {
             Serial.println("[Storage] Config file not found. Using defaults.");
             return false;
@@ -74,36 +74,31 @@ public:
             sCount++;
         }
 
-        // --- Чтение Реле ---
-        JsonArray rArr = jsonDoc["relays"];
-        int rCount = 0;
-        for (JsonObject obj : rArr) {
-            if (rCount >= MAX_RELAYS) break;
-            relays[rCount].enabled = obj["e"].as<bool>();
-            relays[rCount].state = obj["st"].as<bool>();
-            int powerPercent = obj["pct"] | relays[rCount].powerPercent;
-            relays[rCount].powerPercent = static_cast<uint8_t>(
-                constrain(powerPercent, 0, 100));
-            
-            // Читаем сценарий
-            if (obj.containsKey("sc")) {
-                JsonObject sc = obj["sc"];
-                relays[rCount].scenario.autoOn = sc["aon"].as<bool>();
-                relays[rCount].scenario.sensorOnIdx = sc["son"].as<int>();
-                relays[rCount].scenario.tempOn = sc["ton"].as<float>();
-                relays[rCount].scenario.autoOff = sc["aof"].as<bool>();
-                relays[rCount].scenario.sensorOffIdx = sc["sof"].as<int>();
-                relays[rCount].scenario.tempOff = sc["tof"].as<float>();
-            } else {
-                // Значения по умолчанию, если файла нет или старый формат
-                relays[rCount].scenario.autoOn = false;
-                relays[rCount].scenario.sensorOnIdx = -1;
-                relays[rCount].scenario.tempOn = 0;
-                relays[rCount].scenario.autoOff = false;
-                relays[rCount].scenario.sensorOffIdx = -1;
-                relays[rCount].scenario.tempOff = 0;
+        bool migrateLegacyHeater = false;
+        JsonObject heaterObj = jsonDoc["heater"].as<JsonObject>();
+        if (heaterObj.isNull()) {
+            JsonArray legacyHeaters = jsonDoc["relays"];
+            if (!legacyHeaters.isNull() && legacyHeaters.size() > 0) {
+                heaterObj = legacyHeaters[0].as<JsonObject>();
+                migrateLegacyHeater = !heaterObj.isNull();
             }
-            rCount++;
+        }
+        if (!heaterObj.isNull()) {
+            heater.enabled = heaterObj["e"].as<bool>();
+            heater.state = heaterObj["st"].as<bool>();
+            int powerPercent = heaterObj["pct"] | heater.powerPercent;
+            heater.powerPercent = static_cast<uint8_t>(
+                constrain(powerPercent, 0, 100));
+
+            if (heaterObj.containsKey("sc")) {
+                JsonObject sc = heaterObj["sc"];
+                heater.scenario.autoOn = sc["aon"].as<bool>();
+                heater.scenario.sensorOnIdx = sc["son"].as<int>();
+                heater.scenario.tempOn = sc["ton"].as<float>();
+                heater.scenario.autoOff = sc["aof"].as<bool>();
+                heater.scenario.sensorOffIdx = sc["sof"].as<int>();
+                heater.scenario.tempOff = sc["tof"].as<float>();
+            }
         }
 
         JsonObject pumpObj = jsonDoc["pump"];
@@ -125,11 +120,16 @@ public:
             buzzerCount++;
         }
 
+        if (migrateLegacyHeater) {
+            Serial.println("[Storage] Migrating legacy heater configuration");
+            saveConfig(sensors, heater, pump, buzzer);
+        }
+
         Serial.println("[Storage] Config loaded from " + String(filename));
         return true;
     }
 
-    void saveConfig(SensorConfig sensors[], RelayConfig relays[], const PumpConfig &pump, const BuzzerConfig &buzzer) {
+    void saveConfig(SensorConfig sensors[], const HeaterConfig &heater, const PumpConfig &pump, const BuzzerConfig &buzzer) {
         jsonDoc.clear();
 
         // --- Сохранение Датчиков ---
@@ -152,23 +152,18 @@ public:
             }
         }
 
-        // --- Сохранение Реле ---
-        JsonArray rArr = jsonDoc.createNestedArray("relays");
-        for(int i=0; i<MAX_RELAYS; i++) {
-            JsonObject obj = rArr.createNestedObject();
-            obj["e"] = relays[i].enabled;
-            obj["st"] = relays[i].state;
-            obj["pct"] = relays[i].powerPercent;
-            
-            // Сохраняем сценарий
-            JsonObject sc = obj.createNestedObject("sc");
-            sc["aon"] = relays[i].scenario.autoOn;
-            sc["son"] = relays[i].scenario.sensorOnIdx;
-            sc["ton"] = relays[i].scenario.tempOn;
-            sc["aof"] = relays[i].scenario.autoOff;
-            sc["sof"] = relays[i].scenario.sensorOffIdx;
-            sc["tof"] = relays[i].scenario.tempOff;
-        }
+        JsonObject heaterObj = jsonDoc.createNestedObject("heater");
+        heaterObj["e"] = heater.enabled;
+        heaterObj["st"] = heater.state;
+        heaterObj["pct"] = heater.powerPercent;
+
+        JsonObject sc = heaterObj.createNestedObject("sc");
+        sc["aon"] = heater.scenario.autoOn;
+        sc["son"] = heater.scenario.sensorOnIdx;
+        sc["ton"] = heater.scenario.tempOn;
+        sc["aof"] = heater.scenario.autoOff;
+        sc["sof"] = heater.scenario.sensorOffIdx;
+        sc["tof"] = heater.scenario.tempOff;
 
         JsonObject pumpObj = jsonDoc.createNestedObject("pump");
         pumpObj["e"] = pump.enabled;

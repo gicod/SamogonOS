@@ -9,23 +9,23 @@
 #include "config.h"
 #include "storage.h"
 #include "sensor_manager.h"
-#include "relay_controller.h"
+#include "heater_controller.h"
 #include "pump_controller.h"
 #include "buzzer_controller.h"
 
-#define SAMOGON_OS_VERSION "v0.8.25"
+#define SAMOGON_OS_VERSION "v0.8.26"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
 extern DallasTemperature sensors;
 extern SensorConfig currentSensors[MAX_SENSORS];
-extern RelayConfig currentRelays[MAX_RELAYS];
+extern HeaterConfig currentHeater;
 extern PumpConfig currentPump;
 extern BuzzerConfig currentBuzzer;
 extern ConfigStorage storage;
 extern float currentTemps[MAX_SENSORS];
 extern SensorManager sensorManager;
-extern RelayController relayController;
+extern HeaterController heaterController;
 extern PumpController pumpController;
 extern BuzzerController buzzerController;
 
@@ -48,10 +48,10 @@ const char MAIN_STYLE[] PROGMEM = R"rawliteral(
   .widget-name { color: #ffffff; font-size: 0.85em; font-weight: 600; margin-bottom: 8px; text-align: center; opacity: 0.9; }
   .widget-value { font-size: 1.2em; color: #ff9f43; font-weight: bold; text-align: center; }
   .widget-error { color: #e74c3c; font-size: 0.9em; }
-  .btn-relay { width: 100%; padding: 8px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; margin-top: 5px; }
+  .btn-control { width: 100%; padding: 8px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; margin-top: 5px; }
   .btn-off { background: #ffffff; color: #2d2d2d; }
   .btn-on { background: #e74c3c; color: #ffffff; }
-  .btn-relay:disabled { background: #555; color: #aaa; cursor: default; }
+  .btn-control:disabled { background: #555; color: #aaa; cursor: default; }
   .speaker-buttons { display: flex; gap: 6px; width: 100%; }
   .speaker-button { flex: 1; width: auto; min-width: 0; padding: 8px 2px; font-size: 1.2em; }
   .test-temp-controls { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; width: 100%; margin-top: 10px; }
@@ -139,27 +139,25 @@ void setupWebServer() {
             }
         }
 
-        for(int i=0; i<MAX_RELAYS; i++) {
-            if(currentRelays[i].enabled) {
-                String btnClass = currentRelays[i].state ? "btn-on" : "btn-off";
-                
-                html += "<div class='widget-card heater-card'>";
-                html += "<div class='widget-name'>" + String(DEFAULT_RELAY_NAMES[i]) + "</div>";
-                html += "<div class='widget-value' style='font-size:1.5em;'>" +
-                        String(currentRelays[i].powerPercent) + "%</div>";
-                
-                // Новые текстовые индикаторы
-                html += "<div class='auto-labels'>";
-                if(currentRelays[i].scenario.autoOn) {
-                    html += "<span class='lbl-auto-on'>АвтоВКЛ</span>";
-                }
-                if(currentRelays[i].scenario.autoOff) {
-                    html += "<span class='lbl-auto-off'>АвтоВЫКЛ</span>";
-                }
-                html += "</div>";
-                html += "<button class='btn-relay " + btnClass + "' onclick=\"toggleRelay(" + String(i) + ")\">" + (currentRelays[i].state?"ВКЛ":"ВЫКЛ") + "</button>";
-                html += "</div>";
+        if(currentHeater.enabled) {
+            String btnClass = currentHeater.state ? "btn-on" : "btn-off";
+
+            html += "<div class='widget-card heater-card'>";
+            html += "<div class='widget-name'>" + String(DEFAULT_HEATER_NAME) + "</div>";
+            html += "<div class='widget-value' style='font-size:1.5em;'>" +
+                    String(currentHeater.powerPercent) + "%</div>";
+
+            html += "<div class='auto-labels'>";
+            if(currentHeater.scenario.autoOn) {
+                html += "<span class='lbl-auto-on'>АвтоВКЛ</span>";
             }
+            if(currentHeater.scenario.autoOff) {
+                html += "<span class='lbl-auto-off'>АвтоВЫКЛ</span>";
+            }
+            html += "</div>";
+            html += "<button class='btn-control " + btnClass + "' onclick='toggleHeater()'>" +
+                    (currentHeater.state ? "ВКЛ" : "ВЫКЛ") + "</button>";
+            html += "</div>";
         }
 
         if (currentPump.enabled) {
@@ -180,7 +178,7 @@ void setupWebServer() {
             html += "<div class='speaker-buttons'>";
             for (int i = 0; i < BUZZER_SCENARIO_COUNT; i++) {
                 bool active = buzzerController.isAlarmActive(i);
-                html += "<button class='btn-relay speaker-button " +
+                html += "<button class='btn-control speaker-button " +
                         String(active ? "btn-on" : "btn-off") +
                         "' " + String(active ? "" : "disabled") +
                         " title='" + String(BUZZER_SCENARIO_NAMES[i]) +
@@ -197,9 +195,7 @@ void setupWebServer() {
         for (int i = 0; i < MAX_SENSORS; i++) {
             if (currentSensors[i].enabled) hasAny = true;
         }
-        for (int i = 0; i < MAX_RELAYS; i++) {
-            if (currentRelays[i].enabled) hasAny = true;
-        }
+        if (currentHeater.enabled) hasAny = true;
         if (currentPump.enabled) hasAny = true;
         if (speakerEnabled) hasAny = true;
         if (!hasAny) {
@@ -207,7 +203,7 @@ void setupWebServer() {
         }
         
         html += "</div><div class='footer'>&copy; 2026 Samogon OS <span>" + String(SAMOGON_OS_VERSION) + "</span></div>";
-        html += "<script>function toggleRelay(i){fetch('/api/relay/toggle?i='+i).then(()=>setTimeout(()=>location.reload(),200))}function acknowledgeBuzzer(i){fetch('/api/buzzer/ack?i='+i,{method:'POST'}).then(()=>location.reload())}function adjustTestTemperature(i,delta){fetch('/api/test-temperature?i='+i+'&delta='+delta,{method:'POST'}).then(r=>{if(r.ok)location.reload();else alert('Не удалось изменить температуру')})}setTimeout(()=>location.reload(),5000)</script></body></html>";
+        html += "<script>function toggleHeater(){fetch('/api/heater/toggle',{method:'POST'}).then(()=>setTimeout(()=>location.reload(),200))}function acknowledgeBuzzer(i){fetch('/api/buzzer/ack?i='+i,{method:'POST'}).then(()=>location.reload())}function adjustTestTemperature(i,delta){fetch('/api/test-temperature?i='+i+'&delta='+delta,{method:'POST'}).then(r=>{if(r.ok)location.reload();else alert('Не удалось изменить температуру')})}setTimeout(()=>location.reload(),5000)</script></body></html>";
         server.send(200, "text/html; charset=utf-8", html);
     });
 
@@ -349,25 +345,24 @@ void setupWebServer() {
 
 
         // ==========================================
-        // 2. КАРТОЧКА РЕЛЕ И АВТОМАТИКИ
+        // 2. КАРТОЧКА НАГРЕВАТЕЛЯ И АВТОМАТИКИ
         // ==========================================
         html += "<div class='settings-card'>";
         
-        // --- Основная строка реле ---
-        String rChecked = currentRelays[0].enabled ? "checked" : "";
+        // --- Основная строка нагревателя ---
+        String heaterChecked = currentHeater.enabled ? "checked" : "";
         html += "<div class='config-row' style='display:grid; grid-template-columns:1fr auto 1fr; align-items:center;'>";
-        html += "<span style='color:#fff; font-size:1em;'>" + String(DEFAULT_RELAY_NAMES[0]) + "</span>";
+        html += "<span style='color:#fff; font-size:1em;'>" + String(DEFAULT_HEATER_NAME) + "</span>";
         html += "<span id='heater_power_label' style='color:#ff9f43; font-weight:bold; text-align:center;'>" +
-                String(currentRelays[0].powerPercent) + "%</span>";
-        html += "<label class='toggle-switch' style='justify-self:end;'><input type='checkbox' id='r_en_0' " +
-                rChecked + " onchange='saveRelay(0)'><span class='slider'></span></label>";
+                String(currentHeater.powerPercent) + "%</span>";
+        html += "<label class='toggle-switch' style='justify-self:end;'><input type='checkbox' id='heater_enabled' " +
+                heaterChecked + " onchange='saveHeaterEnabled()'><span class='slider'></span></label>";
         html += "</div>";
         html += "<input type='range' id='heater_power' min='0' max='100' step='1' value='" +
-                String(currentRelays[0].powerPercent) +
+                String(currentHeater.powerPercent) +
                 "' style='width:100%; accent-color:#ff9f43;' oninput='updateHeaterPower(this.value)' onchange='saveHeaterPower()'>";
 
-        // Получаем ссылку на сценарий для удобства
-        RelayConfig::Scenario &sc = currentRelays[0].scenario;
+        HeaterConfig::Scenario &sc = currentHeater.scenario;
 
         // --- БЛОК АВТО-ВКЛ ---
         
@@ -427,7 +422,7 @@ void setupWebServer() {
         html += "<label class='toggle-switch'><input type='checkbox' id='sc_aof' " + aofChecked + " onchange='saveScenario()'><span class='slider'></span></label>";
         
         html += "</div>";
-        html += "</div>"; // Конец карточки реле
+        html += "</div>"; // Конец карточки нагревателя
 
         // ==========================================
         // 3. ОБНОВЛЕНИЕ ПРОШИВКИ
@@ -476,8 +471,7 @@ void setupWebServer() {
         // Сохранение датчика
         html += "function saveSensor(i){let btn=document.getElementById('s_btn_'+i);fetch('/api/sensor/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({a:document.getElementById('s_addr_'+i).value,e:document.getElementById('s_en_'+i).checked,i:i,m:btn.dataset.simulated==='true'})})}";
         
-        // Сохранение реле
-        html += "function saveRelay(i){fetch('/api/relay/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({e:document.getElementById('r_en_'+i).checked,i:i})})}";
+        html += "function saveHeaterEnabled(){fetch('/api/heater/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({e:document.getElementById('heater_enabled').checked})})}";
 
         html += "function saveBuzzer(i){let sensor=parseInt(document.getElementById('bz_sensor_'+i).value);let enabled=document.getElementById('bz_en_'+i).checked;if(enabled&&sensor<0){alert('Для сценария динамика выберите датчик');document.getElementById('bz_en_'+i).checked=false;enabled=false}fetch('/api/buzzer/scenario',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({i:i,e:enabled,s:sensor,t:parseFloat(document.getElementById('bz_threshold_'+i).value)})})}";
 
@@ -485,7 +479,7 @@ void setupWebServer() {
         html += "function savePump(){fetch('/api/pump/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({e:document.getElementById('pump_enabled').checked,pct:parseInt(document.getElementById('pump_duty').value)})})}";
         html += "updatePumpDuty(document.getElementById('pump_duty').value);";
         html += "function updateHeaterPower(value){document.getElementById('heater_power_label').innerText=parseInt(value)+'%'}";
-        html += "function saveHeaterPower(){fetch('/api/relay/power',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({i:0,pct:parseInt(document.getElementById('heater_power').value)})})}";
+        html += "function saveHeaterPower(){fetch('/api/heater/power',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pct:parseInt(document.getElementById('heater_power').value)})})}";
         
         // Сохранение сценария        
         html += "function saveScenario(){";
@@ -511,7 +505,7 @@ void setupWebServer() {
         html += "}";
         
         // Формируем и отправляем данные
-        html += "let data={i:0,";
+        html += "let data={";
         html += "aon:aon,";
         html += "son:son,";
         html += "ton:parseFloat(document.getElementById('sc_ton').value),";
@@ -519,7 +513,7 @@ void setupWebServer() {
         html += "sof:sof,";
         html += "tof:parseFloat(document.getElementById('sc_tof').value)};";
         
-        html += "fetch('/api/relay/scenario',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})}";
+        html += "fetch('/api/heater/scenario',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})}";
         
         // Загрузка сохраненных адресов при старте
         html += "function loadSavedAddrs(){fetch('/api/get_addrs').then(r=>r.json()).then(saved=>{for(let i=0;i<" + String(PHYSICAL_SENSOR_COUNT) + ";i++){if(saved[i]){document.getElementById('s_addr_'+i).value=saved[i];let btn=document.getElementById('s_btn_'+i);if(btn.dataset.simulated!=='true')btn.innerText=saved[i];btn.classList.add('has-addr')}}})}";
@@ -594,9 +588,7 @@ void setupWebServer() {
         for(int i=0; i<MAX_SENSORS; i++) {
             sensorManager.reset(i);
         }
-        for(int i=0; i<MAX_RELAYS; i++) {
-            relayController.setEnabled(i, false);
-        }
+        heaterController.setEnabled(false);
         pumpController.setEnabled(false);
         pumpController.setDutyPercent(50);
         buzzerController.reset();
@@ -647,7 +639,7 @@ void setupWebServer() {
                 sensorManager.setEnabled(idx, addressValid && doc["e"].as<bool>());
                 sensorManager.setSimulated(idx, doc["m"].as<bool>());
                 // Сохраняем ВЕСЬ конфиг в файл
-                storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
+                storage.saveConfig(currentSensors, currentHeater, currentPump, currentBuzzer);
             } else {
                 server.send(400, "text/plain", "Invalid sensor index");
                 return;
@@ -683,9 +675,9 @@ void setupWebServer() {
         testSensor.enabled = true;
         sensorManager.setSimulated(index, true);
         currentTemps[index] = testSensor.simulatedTemperature;
-        relayController.process(currentSensors, currentTemps);
+        heaterController.process(currentSensors, currentTemps);
         buzzerController.process();
-        storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
+        storage.saveConfig(currentSensors, currentHeater, currentPump, currentBuzzer);
         server.send(200, "text/plain", sensorManager.addressToString(index));
     });
 
@@ -710,38 +702,15 @@ void setupWebServer() {
             testSensor.simulatedTemperature + delta, -55.0f, 125.0f);
         currentTemps[index] = testSensor.simulatedTemperature;
         if (testSensor.simulatedTemperature != previousTemperature) {
-            relayController.process(currentSensors, currentTemps);
+            heaterController.process(currentSensors, currentTemps);
             buzzerController.process();
-            storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
+            storage.saveConfig(currentSensors, currentHeater, currentPump, currentBuzzer);
         }
         server.send(200, "text/plain", "OK");
     });
 
-    // --- API: Сохранение реле ---
-    server.on("/api/relay/update", HTTP_POST, []() {
-        if (server.hasArg("plain")) {
-            StaticJsonDocument<128> doc;
-            DeserializationError error = deserializeJson(doc, server.arg("plain"));
-            if (error || !doc["i"].is<int>() || !doc["e"].is<bool>()) {
-                server.send(400, "text/plain", "Invalid JSON");
-                return;
-            }
-            int idx = doc["i"];
-            if(idx >= 0 && idx < MAX_RELAYS) {
-                bool newState = doc["e"];
-                if(relayController.setEnabled(idx, newState)) {
-                    // Сохраняем ВЕСЬ конфиг в файл
-                    storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
-                }
-            } else {
-                server.send(400, "text/plain", "Invalid relay index");
-                return;
-            }
-        }
-        server.send(200);
-    });
-
-    server.on("/api/relay/power", HTTP_POST, []() {
+    // --- API: Настройки нагревателя ---
+    server.on("/api/heater/update", HTTP_POST, []() {
         if (!server.hasArg("plain")) {
             server.send(400, "text/plain", "Missing JSON body");
             return;
@@ -749,21 +718,38 @@ void setupWebServer() {
 
         StaticJsonDocument<128> doc;
         DeserializationError error = deserializeJson(doc, server.arg("plain"));
-        if (error || !doc["i"].is<int>() || !doc["pct"].is<int>()) {
+        if (error || !doc["e"].is<bool>()) {
             server.send(400, "text/plain", "Invalid JSON");
             return;
         }
 
-        int relayIndex = doc["i"];
+        if (heaterController.setEnabled(doc["e"].as<bool>())) {
+            storage.saveConfig(currentSensors, currentHeater, currentPump, currentBuzzer);
+        }
+        server.send(200, "text/plain", "OK");
+    });
+
+    server.on("/api/heater/power", HTTP_POST, []() {
+        if (!server.hasArg("plain")) {
+            server.send(400, "text/plain", "Missing JSON body");
+            return;
+        }
+
+        StaticJsonDocument<128> doc;
+        DeserializationError error = deserializeJson(doc, server.arg("plain"));
+        if (error || !doc["pct"].is<int>()) {
+            server.send(400, "text/plain", "Invalid JSON");
+            return;
+        }
+
         int powerPercent = doc["pct"];
-        if (relayIndex < 0 || relayIndex >= MAX_RELAYS ||
-            powerPercent < 0 || powerPercent > 100) {
+        if (powerPercent < 0 || powerPercent > 100) {
             server.send(400, "text/plain", "Invalid heater power");
             return;
         }
 
-        relayController.setPowerPercent(relayIndex, powerPercent);
-        storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
+        heaterController.setPowerPercent(powerPercent);
+        storage.saveConfig(currentSensors, currentHeater, currentPump, currentBuzzer);
         server.send(200, "text/plain", "OK");
     });
 
@@ -798,7 +784,7 @@ void setupWebServer() {
         }
 
         buzzerController.configure(scenarioIndex, enabled, sensorIndex, threshold);
-        storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
+        storage.saveConfig(currentSensors, currentHeater, currentPump, currentBuzzer);
         server.send(200, "text/plain", "OK");
     });
 
@@ -842,73 +828,66 @@ void setupWebServer() {
 
         pumpController.setDutyPercent(dutyPercent);
         pumpController.setEnabled(doc["e"].as<bool>());
-        storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
+        storage.saveConfig(currentSensors, currentHeater, currentPump, currentBuzzer);
         server.send(200, "text/plain", "OK");
     });
     
-    // --- API: Переключение реле (тоже сохраняем состояние) ---
-    server.on("/api/relay/toggle", []() {
-        if(!server.hasArg("i")){server.send(400);return;}
-        int idx=server.arg("i").toInt();
-        if(idx>=0 && idx<MAX_RELAYS && currentRelays[idx].enabled){
-            if(relayController.toggle(idx)) {
-                storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer); // Сохраняем состояние ВКЛ/ВЫКЛ
-            }
+    // --- API: Переключение нагревателя ---
+    server.on("/api/heater/toggle", HTTP_POST, []() {
+        if (heaterController.toggle()) {
+            storage.saveConfig(currentSensors, currentHeater, currentPump, currentBuzzer);
         }
-        server.send(200);
-    });  
+        server.send(200, "text/plain", "OK");
+    });
 
-    // API: Сохранение сценария реле
-    server.on("/api/relay/scenario", HTTP_POST, []() {
-        if (server.hasArg("plain")) {
-            StaticJsonDocument<512> doc;
-            DeserializationError error = deserializeJson(doc, server.arg("plain"));
-            if (error ||
-                !doc["i"].is<int>() ||
-                !doc["aon"].is<bool>() ||
-                !doc["son"].is<int>() ||
-                !doc["ton"].is<float>() ||
-                !doc["aof"].is<bool>() ||
-                !doc["sof"].is<int>() ||
-                !doc["tof"].is<float>()) {
-                server.send(400, "text/plain", "Invalid JSON");
-                return;
-            }
-            int idx = doc["i"]; // Индекс реле (всегда 0)
-            
-            if(idx >= 0 && idx < MAX_RELAYS) {
-                // Читаем значения из запроса
-                bool reqAutoOn = doc["aon"];
-                int reqSensorOn = doc["son"];
-                
-                bool reqAutoOff = doc["aof"];
-                int reqSensorOff = doc["sof"];
-                
-                // --- ВАЛИДАЦИЯ НА СЕРВЕРЕ ---
-                
-                // Если хотят включить Авто-ВКЛ, но датчик не выбран (-1) -> запрещаем
-                if(reqAutoOn && reqSensorOn == -1) {
-                    reqAutoOn = false; 
-                }
-                
-                // Если хотят включить Авто-ВЫКЛ, но датчик не выбран (-1) -> запрещаем
-                if(reqAutoOff && reqSensorOff == -1) {
-                    reqAutoOff = false;
-                }
-
-                relayController.updateScenario(
-                    idx,
-                    reqAutoOn,
-                    reqSensorOn,
-                    doc["ton"].as<float>(),
-                    reqAutoOff,
-                    reqSensorOff,
-                    doc["tof"].as<float>());
-
-                storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
-            }
+    // API: Сохранение сценария нагревателя
+    server.on("/api/heater/scenario", HTTP_POST, []() {
+        if (!server.hasArg("plain")) {
+            server.send(400, "text/plain", "Missing JSON body");
+            return;
         }
-        server.send(200);
+
+        StaticJsonDocument<512> doc;
+        DeserializationError error = deserializeJson(doc, server.arg("plain"));
+        if (error ||
+            !doc["aon"].is<bool>() ||
+            !doc["son"].is<int>() ||
+            !doc["ton"].is<float>() ||
+            !doc["aof"].is<bool>() ||
+            !doc["sof"].is<int>() ||
+            !doc["tof"].is<float>()) {
+            server.send(400, "text/plain", "Invalid JSON");
+            return;
+        }
+
+        bool reqAutoOn = doc["aon"];
+        int reqSensorOn = doc["son"];
+        bool reqAutoOff = doc["aof"];
+        int reqSensorOff = doc["sof"];
+        float temperatureOn = doc["ton"];
+        float temperatureOff = doc["tof"];
+
+        if (reqSensorOn < -1 || reqSensorOn >= MAX_SENSORS ||
+            reqSensorOff < -1 || reqSensorOff >= MAX_SENSORS) {
+            server.send(400, "text/plain", "Invalid heater sensor index");
+            return;
+        }
+        if (reqAutoOn && reqSensorOn == -1) {
+            reqAutoOn = false;
+        }
+        if (reqAutoOff && reqSensorOff == -1) {
+            reqAutoOff = false;
+        }
+
+        heaterController.updateScenario(
+            reqAutoOn,
+            reqSensorOn,
+            temperatureOn,
+            reqAutoOff,
+            reqSensorOff,
+            temperatureOff);
+        storage.saveConfig(currentSensors, currentHeater, currentPump, currentBuzzer);
+        server.send(200, "text/plain", "OK");
     });
     
     server.begin();

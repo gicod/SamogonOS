@@ -7,7 +7,7 @@
 #include "web_interface.h"
 #include "storage.h"
 #include "sensor_manager.h"
-#include "relay_controller.h"
+#include "heater_controller.h"
 #include "pump_controller.h"
 #include "buzzer_controller.h"
 
@@ -18,12 +18,12 @@ DallasTemperature sensors(&oneWire);
 ConfigStorage storage;
 
 SensorConfig currentSensors[MAX_SENSORS];
-RelayConfig currentRelays[MAX_RELAYS];
+HeaterConfig currentHeater;
 PumpConfig currentPump;
 BuzzerConfig currentBuzzer;
 float currentTemps[MAX_SENSORS]; 
 SensorManager sensorManager(sensors, currentSensors, currentTemps);
-RelayController relayController(currentRelays);
+HeaterController heaterController(currentHeater);
 PumpController pumpController(currentPump);
 BuzzerController buzzerController(currentBuzzer, currentSensors, currentTemps);
 
@@ -49,16 +49,16 @@ void setup() {
     currentSensors[TEST_SENSOR_INDEX].address[7] = static_cast<byte>(ESP.random() & 0xFF);
     currentSensors[TEST_SENSOR_INDEX].enabled = true;
     
-    currentRelays[0].pin = PIN_RELAY_1; // D1
-    currentRelays[0].enabled = false;
-    currentRelays[0].state = false;
-    currentRelays[0].powerPercent = 100;
-    currentRelays[0].scenario.autoOn = false;
-    currentRelays[0].scenario.sensorOnIdx = -1;
-    currentRelays[0].scenario.tempOn = 0;
-    currentRelays[0].scenario.autoOff = false;
-    currentRelays[0].scenario.sensorOffIdx = -1;
-    currentRelays[0].scenario.tempOff = 0;
+    currentHeater.pin = PIN_HEATER;
+    currentHeater.enabled = false;
+    currentHeater.state = false;
+    currentHeater.powerPercent = 100;
+    currentHeater.scenario.autoOn = false;
+    currentHeater.scenario.sensorOnIdx = -1;
+    currentHeater.scenario.tempOn = 0;
+    currentHeater.scenario.autoOff = false;
+    currentHeater.scenario.sensorOffIdx = -1;
+    currentHeater.scenario.tempOff = 0;
 
     currentPump.enabled = false;
     currentPump.dutyPercent = 50;
@@ -71,14 +71,14 @@ void setup() {
     }
 
     // Загрузка конфигурации из LittleFS
-    storage.loadConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
+    storage.loadConfig(currentSensors, currentHeater, currentPump, currentBuzzer);
     for (int i = 0; i < MAX_SENSORS; i++) {
         if (currentSensors[i].enabled && currentSensors[i].simulated) {
             currentTemps[i] = currentSensors[i].simulatedTemperature;
         }
     }
     
-    relayController.begin();
+    heaterController.begin();
     pumpController.begin();
     buzzerController.begin();
     
@@ -92,12 +92,12 @@ void loop() {
     wifiMgr.process();
     server.handleClient();
     pumpController.update();
-    relayController.update();
+    heaterController.update();
     buzzerController.process();
 
     if (sensorManager.update()) {
-        if (relayController.process(currentSensors, currentTemps)) {
-            storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
+        if (heaterController.process(currentSensors, currentTemps)) {
+            storage.saveConfig(currentSensors, currentHeater, currentPump, currentBuzzer);
         }
     }
 }
