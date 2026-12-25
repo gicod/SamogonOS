@@ -48,6 +48,7 @@ const int DEBUG_INFO_COUNT = sizeof(DEBUG_INFO) / sizeof(DEBUG_INFO[0]);
 struct SensorConfig {
     byte address[8];
     bool enabled; 
+    bool simulated;
     float simulatedTemperature;
 };
 

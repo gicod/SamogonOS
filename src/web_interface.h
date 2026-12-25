@@ -13,7 +13,7 @@
 #include "pump_controller.h"
 #include "buzzer_controller.h"
 
-#define SAMOGON_OS_VERSION "v0.8.18"
+#define SAMOGON_OS_VERSION "v0.8.19"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
@@ -124,12 +124,12 @@ void setupWebServer() {
                 String valStr = (currentTemps[i] == -999.0) ? "---" : String(currentTemps[i], 2) + " °C";
                 String cls = (currentTemps[i] == -999.0) ? "widget-error" : "widget-value";
                 html += "<div class='widget-card'><div class='widget-name'>" + String(DEFAULT_SENSOR_NAMES[i]) + "</div><div class='" + cls + "'>" + valStr + "</div>";
-                if (i == TEST_SENSOR_INDEX) {
+                if (currentSensors[i].simulated) {
                     html += "<div class='test-temp-controls'>";
-                    html += "<button class='test-temp-btn' onclick='adjustTestTemperature(-10)'>-10°</button>";
-                    html += "<button class='test-temp-btn' onclick='adjustTestTemperature(-1)'>-1°</button>";
-                    html += "<button class='test-temp-btn' onclick='adjustTestTemperature(1)'>+1°</button>";
-                    html += "<button class='test-temp-btn' onclick='adjustTestTemperature(10)'>+10°</button>";
+                    html += "<button class='test-temp-btn' onclick='adjustTestTemperature(" + String(i) + ",-10)'>-10°</button>";
+                    html += "<button class='test-temp-btn' onclick='adjustTestTemperature(" + String(i) + ",-1)'>-1°</button>";
+                    html += "<button class='test-temp-btn' onclick='adjustTestTemperature(" + String(i) + ",1)'>+1°</button>";
+                    html += "<button class='test-temp-btn' onclick='adjustTestTemperature(" + String(i) + ",10)'>+10°</button>";
                     html += "</div>";
                 }
                 html += "</div>";
@@ -188,7 +188,7 @@ void setupWebServer() {
         }
         
         html += "</div><div class='footer'>Samogon OS <span>" + String(SAMOGON_OS_VERSION) + "</span></div>";
-        html += "<script>function toggleRelay(i){fetch('/api/relay/toggle?i='+i).then(()=>setTimeout(()=>location.reload(),200))}function acknowledgeBuzzer(i){fetch('/api/buzzer/ack?i='+i,{method:'POST'}).then(()=>location.reload())}function adjustTestTemperature(delta){fetch('/api/test-temperature?delta='+delta,{method:'POST'}).then(r=>{if(r.ok)location.reload();else alert('Не удалось изменить температуру')})}setTimeout(()=>location.reload(),5000)</script></body></html>";
+        html += "<script>function toggleRelay(i){fetch('/api/relay/toggle?i='+i).then(()=>setTimeout(()=>location.reload(),200))}function acknowledgeBuzzer(i){fetch('/api/buzzer/ack?i='+i,{method:'POST'}).then(()=>location.reload())}function adjustTestTemperature(i,delta){fetch('/api/test-temperature?i='+i+'&delta='+delta,{method:'POST'}).then(r=>{if(r.ok)location.reload();else alert('Не удалось изменить температуру')})}setTimeout(()=>location.reload(),5000)</script></body></html>";
         server.send(200, "text/html; charset=utf-8", html);
     });
 
@@ -226,7 +226,8 @@ void setupWebServer() {
                 html += "<div class='config-row'>";
                 html += "<span class='config-label'>" + String(DEFAULT_SENSOR_NAMES[i]) + "</span>";
                 html += "<button class='" + btnClass + "' id='s_btn_" + String(i) +
-                        "' onclick='randomizeTestSensor()'>" + addrDisplay + "</button>";
+                        "' data-simulated='true' onclick='activateTestMode(" + String(i) +
+                        ",false)'>" + addrDisplay + "</button>";
                 html += "<input type='hidden' id='s_addr_" + String(i) + "' value='" +
                         storedAddress + "'>";
                 html += "<button class='reset-btn' onclick='resetSensor(" + String(i) +
@@ -248,6 +249,9 @@ void setupWebServer() {
                 addrDisplay = "";
                 for(int b=0; b<8; b++) { char buf[3]; sprintf(buf, "%02X", currentSensors[i].address[b]); addrDisplay += buf; }
             }
+            if (currentSensors[i].simulated) {
+                addrDisplay = "Тестирование";
+            }
 
             String checked = currentSensors[i].enabled ? "checked" : "";
             String disabled = hasAddr ? "" : "disabled";
@@ -257,7 +261,9 @@ void setupWebServer() {
             html += "<span class='config-label'>" + String(DEFAULT_SENSOR_NAMES[i]) + "</span>";
             
             // Кнопка сканирования (адрес)
-            html += "<button class='" + btnClass + "' id='s_btn_" + String(i) + "' onclick='openScanModal("+String(i)+")'>" + addrDisplay + "</button>";
+            html += "<button class='" + btnClass + "' id='s_btn_" + String(i) +
+                    "' data-simulated='" + String(currentSensors[i].simulated ? "true" : "false") +
+                    "' onclick='openScanModal(" + String(i) + ")'>" + addrDisplay + "</button>";
             
             // Скрытое поле
             html += "<input type='hidden' id='s_addr_" + String(i) + "' value=''>";
@@ -429,25 +435,25 @@ void setupWebServer() {
         html += "let scanInterval=null,currentSensorIdx=-1,foundAddresses=new Set();";
         
         // Сканирование
-        html += "function openScanModal(idx){currentSensorIdx=idx;foundAddresses.clear();document.getElementById('addrList').innerHTML='';document.getElementById('scanModal').style.display='block';scanInterval=setInterval(()=>{fetch('/api/scan').then(r=>r.json()).then(d=>{d.forEach(addr=>{if(!foundAddresses.has(addr)){foundAddresses.add(addr);let li=document.createElement('li');li.className='addr-item';li.innerText=addr;li.onclick=function(){selectAddress(addr)};document.getElementById('addrList').appendChild(li)}})})},300)}";
+        html += "function openScanModal(idx){currentSensorIdx=idx;foundAddresses.clear();let list=document.getElementById('addrList');list.innerHTML='';let testOption=document.createElement('li');testOption.className='addr-item';testOption.innerText='Тестирование';testOption.onclick=selectTestMode;list.appendChild(testOption);document.getElementById('scanModal').style.display='block';scanInterval=setInterval(()=>{fetch('/api/scan').then(r=>r.json()).then(d=>{d.forEach(addr=>{if(!foundAddresses.has(addr)){foundAddresses.add(addr);let li=document.createElement('li');li.className='addr-item';li.innerText=addr;li.onclick=function(){selectAddress(addr)};list.appendChild(li)}})})},300)}";
         
         // Выбор адреса
-        html += "function selectAddress(addr){if(currentSensorIdx===-1)return;document.getElementById('s_addr_'+currentSensorIdx).value=addr;let btn=document.getElementById('s_btn_'+currentSensorIdx);btn.innerText=addr;btn.classList.add('has-addr');let chk=document.getElementById('s_en_'+currentSensorIdx);chk.disabled=false;saveSensor(currentSensorIdx);closeScanModal()}";
+        html += "function selectAddress(addr){if(currentSensorIdx===-1)return;document.getElementById('s_addr_'+currentSensorIdx).value=addr;let btn=document.getElementById('s_btn_'+currentSensorIdx);btn.innerText=addr;btn.dataset.simulated='false';btn.classList.add('has-addr');let chk=document.getElementById('s_en_'+currentSensorIdx);chk.disabled=false;saveSensor(currentSensorIdx);closeScanModal()}";
         
         // Сброс
-        html += "function resetSensor(idx){if(!confirm('Сбросить?'))return;document.getElementById('s_addr_'+idx).value='';let btn=document.getElementById('s_btn_'+idx);btn.innerText=idx===" +
-                String(TEST_SENSOR_INDEX) + "?'Случайный адрес':'Сканировать';btn.classList.remove('has-addr');let chk=document.getElementById('s_en_'+idx);chk.checked=false;chk.disabled=true;saveSensor(idx)}";
+        html += "function selectTestMode(){if(currentSensorIdx>=0)activateTestMode(currentSensorIdx,true)}";
+        html += "function activateTestMode(idx,closeModal){fetch('/api/sensor/test?i='+idx,{method:'POST'}).then(r=>{if(!r.ok)throw new Error('test mode activation failed');return r.text()}).then(addr=>{document.getElementById('s_addr_'+idx).value=addr;let btn=document.getElementById('s_btn_'+idx);btn.innerText=idx===" +
+                String(TEST_SENSOR_INDEX) + "?addr:'Тестирование';btn.dataset.simulated='true';btn.classList.add('has-addr');let chk=document.getElementById('s_en_'+idx);chk.disabled=false;chk.checked=true;if(closeModal)closeScanModal()}).catch(()=>alert('Не удалось включить тестовый режим датчика'))}";
 
-        html += "function randomizeTestSensor(){fetch('/api/test-sensor/address',{method:'POST'}).then(r=>{if(!r.ok)throw new Error('address generation failed');return r.text()}).then(addr=>{document.getElementById('s_addr_" +
-                String(TEST_SENSOR_INDEX) + "').value=addr;let btn=document.getElementById('s_btn_" +
-                String(TEST_SENSOR_INDEX) + "');btn.innerText=addr;btn.classList.add('has-addr');let chk=document.getElementById('s_en_" +
-                String(TEST_SENSOR_INDEX) + "');chk.disabled=false;chk.checked=true}).catch(()=>alert('Не удалось сгенерировать адрес тестового датчика'))}";
+        html += "function resetSensor(idx){if(!confirm('Сбросить?'))return;document.getElementById('s_addr_'+idx).value='';let btn=document.getElementById('s_btn_'+idx);btn.innerText=idx===" +
+                String(TEST_SENSOR_INDEX) + "?'Случайный адрес':'Сканировать';btn.dataset.simulated=idx===" +
+                String(TEST_SENSOR_INDEX) + "?'true':'false';btn.classList.remove('has-addr');let chk=document.getElementById('s_en_'+idx);chk.checked=false;chk.disabled=true;saveSensor(idx)}";
         
         // Закрытие модалки
         html += "function closeScanModal(){if(scanInterval){clearInterval(scanInterval);scanInterval=null}document.getElementById('scanModal').style.display='none';currentSensorIdx=-1}";
         
         // Сохранение датчика
-        html += "function saveSensor(i){fetch('/api/sensor/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({a:document.getElementById('s_addr_'+i).value,e:document.getElementById('s_en_'+i).checked,i:i})})}";
+        html += "function saveSensor(i){let btn=document.getElementById('s_btn_'+i);fetch('/api/sensor/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({a:document.getElementById('s_addr_'+i).value,e:document.getElementById('s_en_'+i).checked,i:i,m:btn.dataset.simulated==='true'})})}";
         
         // Сохранение реле
         html += "function saveRelay(i){fetch('/api/relay/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({e:document.getElementById('r_en_'+i).checked,i:i})})}";
@@ -493,7 +499,7 @@ void setupWebServer() {
         html += "fetch('/api/relay/scenario',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})}";
         
         // Загрузка сохраненных адресов при старте
-        html += "function loadSavedAddrs(){fetch('/api/get_addrs').then(r=>r.json()).then(saved=>{for(let i=0;i<" + String(PHYSICAL_SENSOR_COUNT) + ";i++){if(saved[i]){document.getElementById('s_addr_'+i).value=saved[i];let btn=document.getElementById('s_btn_'+i);btn.innerText=saved[i];btn.classList.add('has-addr')}}})}";
+        html += "function loadSavedAddrs(){fetch('/api/get_addrs').then(r=>r.json()).then(saved=>{for(let i=0;i<" + String(PHYSICAL_SENSOR_COUNT) + ";i++){if(saved[i]){document.getElementById('s_addr_'+i).value=saved[i];let btn=document.getElementById('s_btn_'+i);if(btn.dataset.simulated!=='true')btn.innerText=saved[i];btn.classList.add('has-addr')}}})}";
         
         html += "loadSavedAddrs();";
         html += "</script></body></html>";
@@ -612,7 +618,8 @@ void setupWebServer() {
         if (server.hasArg("plain")) {
             StaticJsonDocument<256> doc;
             DeserializationError error = deserializeJson(doc, server.arg("plain"));
-            if (error || !doc["i"].is<int>() || !doc["e"].is<bool>() || !doc["a"].is<const char*>()) {
+            if (error || !doc["i"].is<int>() || !doc["e"].is<bool>() ||
+                !doc["a"].is<const char*>() || !doc["m"].is<bool>()) {
                 server.send(400, "text/plain", "Invalid JSON");
                 return;
             }
@@ -621,6 +628,7 @@ void setupWebServer() {
                 String addr = doc["a"];
                 bool addressValid = sensorManager.setAddress(idx, addr);
                 sensorManager.setEnabled(idx, addressValid && doc["e"].as<bool>());
+                sensorManager.setSimulated(idx, doc["m"].as<bool>());
                 // Сохраняем ВЕСЬ конфиг в файл
                 storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
             } else {
@@ -631,35 +639,52 @@ void setupWebServer() {
         server.send(200);
     });
 
-    server.on("/api/test-sensor/address", HTTP_POST, []() {
-        SensorConfig &testSensor = currentSensors[TEST_SENSOR_INDEX];
+    server.on("/api/sensor/test", HTTP_POST, []() {
+        if (!server.hasArg("i")) {
+            server.send(400, "text/plain", "Missing sensor index");
+            return;
+        }
+
+        int index = server.arg("i").toInt();
+        if (index < 0 || index >= MAX_SENSORS) {
+            server.send(400, "text/plain", "Invalid sensor index");
+            return;
+        }
+
+        SensorConfig &testSensor = currentSensors[index];
         testSensor.address[0] = 0x28;
         for (int b = 1; b < 8; b++) {
             testSensor.address[b] = static_cast<byte>(ESP.random() & 0xFF);
         }
         testSensor.enabled = true;
-        currentTemps[TEST_SENSOR_INDEX] = testSensor.simulatedTemperature;
+        sensorManager.setSimulated(index, true);
+        currentTemps[index] = testSensor.simulatedTemperature;
+        relayController.process(currentSensors, currentTemps);
+        buzzerController.process();
         storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
-        server.send(200, "text/plain", sensorManager.addressToString(TEST_SENSOR_INDEX));
+        server.send(200, "text/plain", sensorManager.addressToString(index));
     });
 
     server.on("/api/test-temperature", HTTP_POST, []() {
-        if (!server.hasArg("delta")) {
-            server.send(400, "text/plain", "Missing temperature delta");
+        if (!server.hasArg("i") || !server.hasArg("delta")) {
+            server.send(400, "text/plain", "Missing sensor index or temperature delta");
             return;
         }
 
+        int index = server.arg("i").toInt();
         int delta = server.arg("delta").toInt();
-        if (delta != -10 && delta != -1 && delta != 1 && delta != 10) {
+        if (index < 0 || index >= MAX_SENSORS ||
+            !currentSensors[index].enabled || !currentSensors[index].simulated ||
+            (delta != -10 && delta != -1 && delta != 1 && delta != 10)) {
             server.send(400, "text/plain", "Invalid temperature delta");
             return;
         }
 
-        SensorConfig &testSensor = currentSensors[TEST_SENSOR_INDEX];
+        SensorConfig &testSensor = currentSensors[index];
         float previousTemperature = testSensor.simulatedTemperature;
         testSensor.simulatedTemperature = constrain(
             testSensor.simulatedTemperature + delta, -55.0f, 125.0f);
-        currentTemps[TEST_SENSOR_INDEX] = testSensor.simulatedTemperature;
+        currentTemps[index] = testSensor.simulatedTemperature;
         if (testSensor.simulatedTemperature != previousTemperature) {
             relayController.process(currentSensors, currentTemps);
             buzzerController.process();

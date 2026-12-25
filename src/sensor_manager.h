@@ -36,7 +36,7 @@ public:
         sensors.begin();
         sensors.setWaitForConversion(false);
         for (int i = 0; i < MAX_SENSORS; i++) {
-            temperatures[i] = i == TEST_SENSOR_INDEX
+            temperatures[i] = configs[i].enabled && configs[i].simulated
                 ? configs[i].simulatedTemperature
                 : -999.0;
         }
@@ -67,7 +67,7 @@ public:
                     continue;
                 }
 
-                if (index == TEST_SENSOR_INDEX) {
+                if (configs[index].simulated) {
                     temperatures[index] = configs[index].simulatedTemperature;
                     continue;
                 }
@@ -118,7 +118,25 @@ public:
                 NULL,
                 16);
         }
+        if (index < PHYSICAL_SENSOR_COUNT) {
+            temperatures[index] = -999.0;
+        }
         return true;
+    }
+
+    void setSimulated(int index, bool simulated) {
+        if (index < 0 || index >= MAX_SENSORS) {
+            return;
+        }
+
+        configs[index].simulated = simulated;
+        if (!configs[index].enabled) {
+            temperatures[index] = -999.0;
+        } else if (simulated) {
+            temperatures[index] = configs[index].simulatedTemperature;
+        } else {
+            temperatures[index] = -999.0;
+        }
     }
 
     void setEnabled(int index, bool enabled) {
@@ -133,6 +151,9 @@ public:
         }
 
         configs[index].enabled = false;
+        if (index < PHYSICAL_SENSOR_COUNT) {
+            configs[index].simulated = false;
+        }
         temperatures[index] = -999.0;
         for (int byteIndex = 0; byteIndex < 8; byteIndex++) {
             configs[index].address[byteIndex] = 0;

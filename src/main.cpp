@@ -37,9 +37,11 @@ void setup() {
     for(int i=0; i<MAX_SENSORS; i++) {
         currentTemps[i] = -999.0;
         currentSensors[i].enabled = false;
+        currentSensors[i].simulated = false;
         currentSensors[i].simulatedTemperature = 20.0;
         for(int b=0; b<8; b++) currentSensors[i].address[b] = 0;
     }
+    currentSensors[TEST_SENSOR_INDEX].simulated = true;
     currentSensors[TEST_SENSOR_INDEX].address[0] = 0x28;
     for (int b = 1; b < 7; b++) {
         currentSensors[TEST_SENSOR_INDEX].address[b] = static_cast<byte>(ESP.random() & 0xFF);
@@ -69,7 +71,11 @@ void setup() {
 
     // Загрузка конфигурации из LittleFS
     storage.loadConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
-    currentTemps[TEST_SENSOR_INDEX] = currentSensors[TEST_SENSOR_INDEX].simulatedTemperature;
+    for (int i = 0; i < MAX_SENSORS; i++) {
+        if (currentSensors[i].enabled && currentSensors[i].simulated) {
+            currentTemps[i] = currentSensors[i].simulatedTemperature;
+        }
+    }
     
     relayController.begin();
     pumpController.begin();
