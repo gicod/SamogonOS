@@ -6,6 +6,7 @@
 // --- Лимиты ---
 #define MAX_SENSORS 5
 #define MAX_RELAYS 1 // У нас одно реле
+#define BUZZER_SCENARIO_COUNT 3
 
 // --- Пины ---
 #define PIN_ONE_WIRE D2
@@ -24,6 +25,11 @@
 const char* DEFAULT_SENSOR_NAMES[] = {"Т Куб", "Т Царга", "Т Узел отбора", "Т Вода вход", "Т Вода выход"};
 const char* DEFAULT_RELAY_NAMES[] = {"Нагреватель"};
 const char* DEFAULT_PUMP_NAME = "Насос";
+const char* BUZZER_SCENARIO_NAMES[] = {
+    "Порог 1",
+    "Порог 2",
+    "Порог 3"
+};
 
 // --- Отладочная информация для экрана Debug ---
 const char* DEBUG_INFO[] = {
@@ -63,6 +69,16 @@ struct PumpConfig {
     bool enabled;
     uint8_t dutyPercent;
     bool state;
+};
+
+struct BuzzerScenarioConfig {
+    bool enabled;
+    int sensorIndex;
+    float threshold;
+};
+
+struct BuzzerConfig {
+    BuzzerScenarioConfig scenarios[BUZZER_SCENARIO_COUNT];
 };
 
 #endif

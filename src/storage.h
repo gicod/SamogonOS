@@ -5,9 +5,9 @@
 #include <ArduinoJson.h>
 #include "config.h"
 
-// Буфер для JSON. 1024 байт достаточно для наших настроек.
+// Буфер для конфигурации датчиков, реле, насоса и бузера.
 // Используем глобальный документ, чтобы не создавать его в стеке каждый раз.
-StaticJsonDocument<1024> jsonDoc; 
+StaticJsonDocument<1536> jsonDoc; 
 
 class ConfigStorage {
 private:
@@ -26,7 +26,7 @@ public:
         Serial.println("[Storage] LittleFS Mounted Successfully");
     }
 
-    bool loadConfig(SensorConfig sensors[], RelayConfig relays[], PumpConfig &pump) {
+    bool loadConfig(SensorConfig sensors[], RelayConfig relays[], PumpConfig &pump, BuzzerConfig &buzzer) {
         if (!LittleFS.exists(filename)) {
             Serial.println("[Storage] Config file not found. Using defaults.");
             return false;
@@ -105,11 +105,23 @@ public:
             pump.dutyPercent = static_cast<uint8_t>(constrain(dutyPercent, 0, 100));
         }
 
+        JsonArray buzzerScenarios = jsonDoc["buzzer"]["scenarios"];
+        int buzzerCount = 0;
+        for (JsonObject obj : buzzerScenarios) {
+            if (buzzerCount >= BUZZER_SCENARIO_COUNT) break;
+            buzzer.scenarios[buzzerCount].enabled = obj["e"] | false;
+            int sensorIndex = obj["s"] | -1;
+            buzzer.scenarios[buzzerCount].sensorIndex =
+                (sensorIndex >= 0 && sensorIndex < MAX_SENSORS) ? sensorIndex : -1;
+            buzzer.scenarios[buzzerCount].threshold = obj["t"] | 0.0f;
+            buzzerCount++;
+        }
+
         Serial.println("[Storage] Config loaded from " + String(filename));
         return true;
     }
 
-    void saveConfig(SensorConfig sensors[], RelayConfig relays[], const PumpConfig &pump) {
+    void saveConfig(SensorConfig sensors[], RelayConfig relays[], const PumpConfig &pump, const BuzzerConfig &buzzer) {
         jsonDoc.clear();
 
         // --- Сохранение Датчиков ---
@@ -148,6 +160,15 @@ public:
         JsonObject pumpObj = jsonDoc.createNestedObject("pump");
         pumpObj["e"] = pump.enabled;
         pumpObj["pct"] = pump.dutyPercent;
+
+        JsonObject buzzerObj = jsonDoc.createNestedObject("buzzer");
+        JsonArray buzzerScenarios = buzzerObj.createNestedArray("scenarios");
+        for (int i = 0; i < BUZZER_SCENARIO_COUNT; i++) {
+            JsonObject obj = buzzerScenarios.createNestedObject();
+            obj["e"] = buzzer.scenarios[i].enabled;
+            obj["s"] = buzzer.scenarios[i].sensorIndex;
+            obj["t"] = buzzer.scenarios[i].threshold;
+        }
 
         File file = LittleFS.open(filename, "w");
         if (!file) {

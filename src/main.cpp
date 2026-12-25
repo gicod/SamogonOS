@@ -9,6 +9,7 @@
 #include "sensor_manager.h"
 #include "relay_controller.h"
 #include "pump_controller.h"
+#include "buzzer_controller.h"
 
 SmartWiFiManager wifiMgr;
 ESP8266WebServer server(80);
@@ -19,10 +20,12 @@ ConfigStorage storage;
 SensorConfig currentSensors[MAX_SENSORS];
 RelayConfig currentRelays[MAX_RELAYS];
 PumpConfig currentPump;
+BuzzerConfig currentBuzzer;
 float currentTemps[MAX_SENSORS]; 
 SensorManager sensorManager(sensors, currentSensors, currentTemps);
 RelayController relayController(currentRelays);
 PumpController pumpController(currentPump);
+BuzzerController buzzerController(currentBuzzer, currentSensors, currentTemps);
 
 void setup() {
     Serial.begin(115200);
@@ -51,13 +54,18 @@ void setup() {
     currentPump.dutyPercent = 50;
     currentPump.state = false;
 
+    for (int i = 0; i < BUZZER_SCENARIO_COUNT; i++) {
+        currentBuzzer.scenarios[i].enabled = false;
+        currentBuzzer.scenarios[i].sensorIndex = -1;
+        currentBuzzer.scenarios[i].threshold = 0;
+    }
+
     // Загрузка конфигурации из LittleFS
-    storage.loadConfig(currentSensors, currentRelays, currentPump);
+    storage.loadConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
     
     relayController.begin();
     pumpController.begin();
-    
-    pinMode(PIN_BUZZER, OUTPUT); // D7
+    buzzerController.begin();
     
     sensorManager.begin();
     
@@ -69,10 +77,11 @@ void loop() {
     wifiMgr.process();
     server.handleClient();
     pumpController.update();
+    buzzerController.process();
 
     if (sensorManager.update()) {
         if (relayController.process(currentSensors, currentTemps)) {
-            storage.saveConfig(currentSensors, currentRelays, currentPump);
+            storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
         }
     }
 }

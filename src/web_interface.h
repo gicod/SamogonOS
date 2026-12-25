@@ -11,8 +11,9 @@
 #include "sensor_manager.h"
 #include "relay_controller.h"
 #include "pump_controller.h"
+#include "buzzer_controller.h"
 
-#define SAMOGON_OS_VERSION "v0.8.15"
+#define SAMOGON_OS_VERSION "v0.8.16"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
@@ -20,11 +21,13 @@ extern DallasTemperature sensors;
 extern SensorConfig currentSensors[MAX_SENSORS];
 extern RelayConfig currentRelays[MAX_RELAYS];
 extern PumpConfig currentPump;
+extern BuzzerConfig currentBuzzer;
 extern ConfigStorage storage;
 extern float currentTemps[MAX_SENSORS];
 extern SensorManager sensorManager;
 extern RelayController relayController;
 extern PumpController pumpController;
+extern BuzzerController buzzerController;
 
 ESP8266HTTPUpdateServer httpUpdater;
 
@@ -56,7 +59,7 @@ const char MAIN_STYLE[] PROGMEM = R"rawliteral(
   .settings-card { background: #3a3a3a; border-radius: 12px; padding: 20px; margin-bottom: 20px; }
   .config-row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid #444; }
   .config-row:last-child { border-bottom: none; }
-  .config-label { width: 75px; font-size: 0.85em; color: #fff; font-weight: bold; flex-shrink: 0; }
+  .config-label { width: 100px; font-size: 0.85em; color: #fff; font-weight: bold; flex-shrink: 0; white-space: nowrap; }
   
   /* Цвета для заголовков автоматики в настройках */
   .txt-blue { color: #3498db; font-weight: bold; }
@@ -150,6 +153,15 @@ void setupWebServer() {
                     String(currentPump.dutyPercent) + "%</div></div>";
         }
 
+        for (int i = 0; i < BUZZER_SCENARIO_COUNT; i++) {
+            if (buzzerController.isAlarmActive(i)) {
+                html += "<div class='widget-card'><div class='widget-name'>" +
+                        String(BUZZER_SCENARIO_NAMES[i]) + "</div>";
+                html += "<button class='btn-relay btn-on' onclick='acknowledgeBuzzer(" +
+                        String(i) + ")'>Выключить тревогу</button></div>";
+            }
+        }
+
         html += "</div>";
         bool hasAny = false;
         for (int i = 0; i < MAX_SENSORS; i++) {
@@ -159,12 +171,13 @@ void setupWebServer() {
             if (currentRelays[i].enabled) hasAny = true;
         }
         if (currentPump.enabled) hasAny = true;
+        if (buzzerController.anyAlarmActive()) hasAny = true;
         if (!hasAny) {
             html += "<p style='text-align:center; color:#777; margin-top:50px;'>Нет активных устройств.</p>";
         }
         
         html += "</div><div class='footer'>Samogon OS <span>" + String(SAMOGON_OS_VERSION) + "</span></div>";
-        html += "<script>function toggleRelay(i){fetch('/api/relay/toggle?i='+i).then(()=>setTimeout(()=>location.reload(),200))}setTimeout(()=>location.reload(),5000)</script></body></html>";
+        html += "<script>function toggleRelay(i){fetch('/api/relay/toggle?i='+i).then(()=>setTimeout(()=>location.reload(),200))}function acknowledgeBuzzer(i){fetch('/api/buzzer/ack?i='+i,{method:'POST'}).then(()=>location.reload())}setTimeout(()=>location.reload(),5000)</script></body></html>";
         server.send(200, "text/html; charset=utf-8", html);
     });
 
@@ -220,6 +233,48 @@ void setupWebServer() {
             html += "</div>";
         }
         html += "</div>"; // Конец карточки датчиков
+
+        html += "<div class='settings-card'>";
+        html += "<div class='widget-name'>Бузер: активный HIGH, D7</div>";
+        for (int i = 0; i < BUZZER_SCENARIO_COUNT; i++) {
+            BuzzerScenarioConfig &scenario = currentBuzzer.scenarios[i];
+            html += "<div style='padding:10px 0; border-bottom:1px solid #444;'>";
+            html += "<div class='config-row' style='margin-bottom:8px; padding-bottom:8px;'>";
+            html += "<span style='flex:1; color:#fff; font-weight:bold;'>" +
+                    String(BUZZER_SCENARIO_NAMES[i]) + "</span>";
+            html += "<label class='toggle-switch'><input type='checkbox' id='bz_en_" +
+                    String(i) + "' " + String(scenario.enabled ? "checked" : "") +
+                    " onchange='saveBuzzer(" + String(i) + ")'><span class='slider'></span></label>";
+            html += "</div>";
+
+            html += "<div style='display:flex; align-items:center; gap:8px;'>";
+            html += "<select id='bz_sensor_" + String(i) +
+                    "' style='flex:1; min-width:0; padding:8px; background:#222; color:#fff; border:1px solid #555; border-radius:6px;' onchange='saveBuzzer(" +
+                    String(i) + ")'>";
+            html += "<option value='-1'>-- Датчик --</option>";
+            for (int sensorIndex = 0; sensorIndex < MAX_SENSORS; sensorIndex++) {
+                if (currentSensors[sensorIndex].enabled) {
+                    String selected = scenario.sensorIndex == sensorIndex ? "selected" : "";
+                    html += "<option value='" + String(sensorIndex) + "' " + selected + ">" +
+                            String(DEFAULT_SENSOR_NAMES[sensorIndex]) + "</option>";
+                }
+            }
+            html += "</select>";
+            html += "<input type='number' id='bz_threshold_" + String(i) +
+                    "' value='" + String(scenario.threshold, 1) +
+                    "' step='0.5' min='-55' max='125' required aria-label='Порог температуры' style='width:82px; box-sizing:border-box; padding:8px 4px; background:#222; color:#fff; border:1px solid #555; border-radius:6px;' onchange='saveBuzzer(" +
+                    String(i) + ")'>";
+            html += "</div>";
+
+            html += "<div style='color:#aaa; font-size:0.75em; margin-top:6px;'>";
+            if (i == 2) {
+                html += "Сигнал отключается автоматически ниже порога или кнопкой; повторно срабатывает после остывания и нового превышения.";
+            } else {
+                html += "Сигнал остаётся активным до нажатия кнопки на главной странице; сценарий сработает снова после перезагрузки.";
+            }
+            html += "</div></div>";
+        }
+        html += "</div>";
 
         html += "<div class='settings-card'>";
         html += "<div class='config-row'>";
@@ -354,6 +409,8 @@ void setupWebServer() {
         // Сохранение реле
         html += "function saveRelay(i){fetch('/api/relay/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({e:document.getElementById('r_en_'+i).checked,i:i})})}";
 
+        html += "function saveBuzzer(i){let sensor=parseInt(document.getElementById('bz_sensor_'+i).value);let enabled=document.getElementById('bz_en_'+i).checked;if(enabled&&sensor<0){alert('Для сценария бузера выберите датчик');document.getElementById('bz_en_'+i).checked=false;enabled=false}fetch('/api/buzzer/scenario',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({i:i,e:enabled,s:sensor,t:parseFloat(document.getElementById('bz_threshold_'+i).value)})})}";
+
         html += "function updatePumpDuty(value){document.getElementById('pump_duty_label').innerText=parseInt(value)+'%'}";
         html += "function savePump(){fetch('/api/pump/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({e:document.getElementById('pump_enabled').checked,pct:parseInt(document.getElementById('pump_duty').value)})})}";
         html += "updatePumpDuty(document.getElementById('pump_duty').value);";
@@ -483,6 +540,7 @@ void setupWebServer() {
         }
         pumpController.setEnabled(false);
         pumpController.setDutyPercent(50);
+        buzzerController.reset();
         
         server.send(200, "text/plain", "OK");
         delay(500);
@@ -521,7 +579,7 @@ void setupWebServer() {
                 bool addressValid = sensorManager.setAddress(idx, addr);
                 sensorManager.setEnabled(idx, addressValid && doc["e"].as<bool>());
                 // Сохраняем ВЕСЬ конфиг в файл
-                storage.saveConfig(currentSensors, currentRelays, currentPump);
+                storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
             } else {
                 server.send(400, "text/plain", "Invalid sensor index");
                 return;
@@ -544,7 +602,7 @@ void setupWebServer() {
                 bool newState = doc["e"];
                 if(relayController.setEnabled(idx, newState)) {
                     // Сохраняем ВЕСЬ конфиг в файл
-                    storage.saveConfig(currentSensors, currentRelays, currentPump);
+                    storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
                 }
             } else {
                 server.send(400, "text/plain", "Invalid relay index");
@@ -552,6 +610,60 @@ void setupWebServer() {
             }
         }
         server.send(200);
+    });
+
+    server.on("/api/buzzer/scenario", HTTP_POST, []() {
+        if (!server.hasArg("plain")) {
+            server.send(400, "text/plain", "Missing JSON body");
+            return;
+        }
+
+        StaticJsonDocument<192> doc;
+        DeserializationError error = deserializeJson(doc, server.arg("plain"));
+        if (error ||
+            !doc["i"].is<int>() ||
+            !doc["e"].is<bool>() ||
+            !doc["s"].is<int>() ||
+            !doc["t"].is<float>()) {
+            server.send(400, "text/plain", "Invalid JSON");
+            return;
+        }
+
+        int scenarioIndex = doc["i"];
+        int sensorIndex = doc["s"];
+        float threshold = doc["t"];
+        bool enabled = doc["e"];
+
+        if (scenarioIndex < 0 || scenarioIndex >= BUZZER_SCENARIO_COUNT ||
+            sensorIndex < -1 || sensorIndex >= MAX_SENSORS ||
+            threshold < -55.0 || threshold > 125.0 ||
+            (enabled && (sensorIndex < 0 || !currentSensors[sensorIndex].enabled))) {
+            server.send(400, "text/plain", "Invalid buzzer scenario settings");
+            return;
+        }
+
+        buzzerController.configure(scenarioIndex, enabled, sensorIndex, threshold);
+        storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
+        server.send(200, "text/plain", "OK");
+    });
+
+    server.on("/api/buzzer/ack", HTTP_POST, []() {
+        if (!server.hasArg("i")) {
+            server.send(400, "text/plain", "Missing scenario index");
+            return;
+        }
+
+        int scenarioIndex = server.arg("i").toInt();
+        if (scenarioIndex < 0 || scenarioIndex >= BUZZER_SCENARIO_COUNT) {
+            server.send(400, "text/plain", "Invalid scenario index");
+            return;
+        }
+
+        if (!buzzerController.acknowledge(scenarioIndex)) {
+            server.send(409, "text/plain", "No active alarm for this scenario");
+            return;
+        }
+        server.send(200, "text/plain", "OK");
     });
 
     server.on("/api/pump/update", HTTP_POST, []() {
@@ -575,7 +687,7 @@ void setupWebServer() {
 
         pumpController.setDutyPercent(dutyPercent);
         pumpController.setEnabled(doc["e"].as<bool>());
-        storage.saveConfig(currentSensors, currentRelays, currentPump);
+        storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
         server.send(200, "text/plain", "OK");
     });
     
@@ -585,7 +697,7 @@ void setupWebServer() {
         int idx=server.arg("i").toInt();
         if(idx>=0 && idx<MAX_RELAYS && currentRelays[idx].enabled){
             if(relayController.toggle(idx)) {
-                storage.saveConfig(currentSensors, currentRelays, currentPump); // Сохраняем состояние ВКЛ/ВЫКЛ
+                storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer); // Сохраняем состояние ВКЛ/ВЫКЛ
             }
         }
         server.send(200);
@@ -638,7 +750,7 @@ void setupWebServer() {
                     reqSensorOff,
                     doc["tof"].as<float>());
 
-                storage.saveConfig(currentSensors, currentRelays, currentPump);
+                storage.saveConfig(currentSensors, currentRelays, currentPump, currentBuzzer);
             }
         }
         server.send(200);
