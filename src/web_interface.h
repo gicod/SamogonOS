@@ -13,7 +13,7 @@
 #include "pump_controller.h"
 #include "buzzer_controller.h"
 
-#define SAMOGON_OS_VERSION "v0.8.16"
+#define SAMOGON_OS_VERSION "v0.8.17"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
@@ -235,23 +235,20 @@ void setupWebServer() {
         html += "</div>"; // Конец карточки датчиков
 
         html += "<div class='settings-card'>";
-        html += "<div class='widget-name'>Бузер: активный HIGH, D7</div>";
+        html += "<div style='color:#fff; font-size:0.85em; font-weight:bold; text-align:left; margin-bottom:8px;'>Бузер</div>";
         for (int i = 0; i < BUZZER_SCENARIO_COUNT; i++) {
             BuzzerScenarioConfig &scenario = currentBuzzer.scenarios[i];
             html += "<div style='padding:10px 0; border-bottom:1px solid #444;'>";
-            html += "<div class='config-row' style='margin-bottom:8px; padding-bottom:8px;'>";
-            html += "<span style='flex:1; color:#fff; font-weight:bold;'>" +
+            html += "<div class='config-row' style='justify-content:center; margin-bottom:8px; padding-bottom:8px;'>";
+            html += "<span style='color:#fff; font-size:0.85em; font-weight:bold;'>" +
                     String(BUZZER_SCENARIO_NAMES[i]) + "</span>";
-            html += "<label class='toggle-switch'><input type='checkbox' id='bz_en_" +
-                    String(i) + "' " + String(scenario.enabled ? "checked" : "") +
-                    " onchange='saveBuzzer(" + String(i) + ")'><span class='slider'></span></label>";
             html += "</div>";
 
             html += "<div style='display:flex; align-items:center; gap:8px;'>";
             html += "<select id='bz_sensor_" + String(i) +
-                    "' style='flex:1; min-width:0; padding:8px; background:#222; color:#fff; border:1px solid #555; border-radius:6px;' onchange='saveBuzzer(" +
+                    "' style='flex:1; min-width:0; padding:8px; background:#222; color:#ff9f43; border:1px solid #555; border-radius:6px;' onchange='saveBuzzer(" +
                     String(i) + ")'>";
-            html += "<option value='-1'>-- Датчик --</option>";
+            html += "<option value='-1'>- Выбрать датчик -</option>";
             for (int sensorIndex = 0; sensorIndex < MAX_SENSORS; sensorIndex++) {
                 if (currentSensors[sensorIndex].enabled) {
                     String selected = scenario.sensorIndex == sensorIndex ? "selected" : "";
@@ -262,8 +259,11 @@ void setupWebServer() {
             html += "</select>";
             html += "<input type='number' id='bz_threshold_" + String(i) +
                     "' value='" + String(scenario.threshold, 1) +
-                    "' step='0.5' min='-55' max='125' required aria-label='Порог температуры' style='width:82px; box-sizing:border-box; padding:8px 4px; background:#222; color:#fff; border:1px solid #555; border-radius:6px;' onchange='saveBuzzer(" +
+                    "' step='0.5' min='-55' max='125' required aria-label='Порог температуры' style='width:82px; box-sizing:border-box; padding:8px 4px; text-align:center; background:#222; color:#ff9f43; border:1px solid #555; border-radius:6px;' onchange='saveBuzzer(" +
                     String(i) + ")'>";
+            html += "<label class='toggle-switch'><input type='checkbox' id='bz_en_" +
+                    String(i) + "' " + String(scenario.enabled ? "checked" : "") +
+                    " onchange='saveBuzzer(" + String(i) + ")'><span class='slider'></span></label>";
             html += "</div>";
 
             html += "<div style='color:#aaa; font-size:0.75em; margin-top:6px;'>";
