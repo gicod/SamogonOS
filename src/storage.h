@@ -7,7 +7,7 @@
 
 // Буфер для конфигурации датчиков, реле, насоса и бузера.
 // Используем глобальный документ, чтобы не создавать его в стеке каждый раз.
-StaticJsonDocument<1536> jsonDoc; 
+StaticJsonDocument<1792> jsonDoc; 
 
 class ConfigStorage {
 private:
@@ -66,6 +66,10 @@ public:
             }
             
             sensors[sCount].enabled = obj["e"].as<bool>();
+            if (sCount == TEST_SENSOR_INDEX) {
+                float temperature = obj["t"] | sensors[sCount].simulatedTemperature;
+                sensors[sCount].simulatedTemperature = constrain(temperature, -55.0f, 125.0f);
+            }
             sCount++;
         }
 
@@ -138,6 +142,9 @@ public:
             
             obj["a"] = addr;
             obj["e"] = sensors[i].enabled;
+            if (i == TEST_SENSOR_INDEX) {
+                obj["t"] = sensors[i].simulatedTemperature;
+            }
         }
 
         // --- Сохранение Реле ---

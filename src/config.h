@@ -4,7 +4,9 @@
 #include <Arduino.h>
 
 // --- Лимиты ---
-#define MAX_SENSORS 5
+#define PHYSICAL_SENSOR_COUNT 5
+#define TEST_SENSOR_INDEX PHYSICAL_SENSOR_COUNT
+#define MAX_SENSORS (PHYSICAL_SENSOR_COUNT + 1)
 #define MAX_RELAYS 1 // У нас одно реле
 #define BUZZER_SCENARIO_COUNT 3
 
@@ -22,7 +24,7 @@
 #define OTA_PASS     "samogon"
 
 // --- Имена ---
-const char* DEFAULT_SENSOR_NAMES[] = {"Т Куб", "Т Царга", "Т Узел отбора", "Т Вода вход", "Т Вода выход"};
+const char* DEFAULT_SENSOR_NAMES[] = {"Т Куб", "Т Царга", "Т Отбор", "Т ТСА", "Т Слив", "Т Тест"};
 const char* DEFAULT_RELAY_NAMES[] = {"Нагреватель"};
 const char* DEFAULT_PUMP_NAME = "Насос";
 const char* BUZZER_SCENARIO_NAMES[] = {
@@ -46,6 +48,7 @@ const int DEBUG_INFO_COUNT = sizeof(DEBUG_INFO) / sizeof(DEBUG_INFO[0]);
 struct SensorConfig {
     byte address[8];
     bool enabled; 
+    float simulatedTemperature;
 };
 
 struct RelayConfig {

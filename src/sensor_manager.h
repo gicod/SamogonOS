@@ -36,7 +36,9 @@ public:
         sensors.begin();
         sensors.setWaitForConversion(false);
         for (int i = 0; i < MAX_SENSORS; i++) {
-            temperatures[i] = -999.0;
+            temperatures[i] = i == TEST_SENSOR_INDEX
+                ? configs[i].simulatedTemperature
+                : -999.0;
         }
     }
 
@@ -62,6 +64,11 @@ public:
                 int index = nextSensorIndex++;
                 if (!configs[index].enabled) {
                     temperatures[index] = -999.0;
+                    continue;
+                }
+
+                if (index == TEST_SENSOR_INDEX) {
+                    temperatures[index] = configs[index].simulatedTemperature;
                     continue;
                 }
 
@@ -102,7 +109,7 @@ public:
 
         if (address.length() != 16) {
             reset(index);
-            return true;
+            return false;
         }
 
         for (int byteIndex = 0; byteIndex < 8; byteIndex++) {
@@ -152,7 +159,7 @@ public:
         int count = 0;
 
         while (sensors.getAddress(address, count)) {
-            if (count >= MAX_SENSORS) {
+            if (count >= PHYSICAL_SENSOR_COUNT) {
                 break;
             }
             if (count > 0) {
