@@ -53,9 +53,7 @@ public:
         pinMode(heater.pin, OUTPUT);
         digitalWrite(heater.pin, LOW);
         outputState = false;
-        if (!heater.enabled) {
-            heater.state = false;
-        }
+        heater.state = false;
         updateOutput();
     }
 

@@ -13,7 +13,7 @@
 #include "pump_controller.h"
 #include "buzzer_controller.h"
 
-#define SAMOGON_OS_VERSION "v0.8.26"
+#define SAMOGON_OS_VERSION "v0.8.28"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;

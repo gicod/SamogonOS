@@ -74,18 +74,9 @@ public:
             sCount++;
         }
 
-        bool migrateLegacyHeater = false;
         JsonObject heaterObj = jsonDoc["heater"].as<JsonObject>();
-        if (heaterObj.isNull()) {
-            JsonArray legacyHeaters = jsonDoc["relays"];
-            if (!legacyHeaters.isNull() && legacyHeaters.size() > 0) {
-                heaterObj = legacyHeaters[0].as<JsonObject>();
-                migrateLegacyHeater = !heaterObj.isNull();
-            }
-        }
         if (!heaterObj.isNull()) {
             heater.enabled = heaterObj["e"].as<bool>();
-            heater.state = heaterObj["st"].as<bool>();
             int powerPercent = heaterObj["pct"] | heater.powerPercent;
             heater.powerPercent = static_cast<uint8_t>(
                 constrain(powerPercent, 0, 100));
@@ -120,11 +111,6 @@ public:
             buzzerCount++;
         }
 
-        if (migrateLegacyHeater) {
-            Serial.println("[Storage] Migrating legacy heater configuration");
-            saveConfig(sensors, heater, pump, buzzer);
-        }
-
         Serial.println("[Storage] Config loaded from " + String(filename));
         return true;
     }
@@ -154,7 +140,6 @@ public:
 
         JsonObject heaterObj = jsonDoc.createNestedObject("heater");
         heaterObj["e"] = heater.enabled;
-        heaterObj["st"] = heater.state;
         heaterObj["pct"] = heater.powerPercent;
 
         JsonObject sc = heaterObj.createNestedObject("sc");
