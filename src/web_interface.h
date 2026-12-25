@@ -13,7 +13,7 @@
 #include "pump_controller.h"
 #include "buzzer_controller.h"
 
-#define SAMOGON_OS_VERSION "v0.8.24"
+#define SAMOGON_OS_VERSION "v0.8.25"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
@@ -84,6 +84,8 @@ const char MAIN_STYLE[] PROGMEM = R"rawliteral(
   .update-card { background: #3a3a3a; border: 2px dashed #555; border-radius: 12px; padding: 20px; text-align: center; margin-top: 20px; }
   .update-input-file { background: #222; color: #aaa; border: 1px solid #444; padding: 6px; border-radius: 4px; width: 80%; margin-bottom: 10px; }
   .update-btn { background: #ff9f43; color: #2d2d2d; border: none; padding: 8px 20px; border-radius: 6px; font-weight: bold; cursor: pointer; }
+  .docs-btn { display: inline-block; background: #222; color: #aaa; border: 1px solid #555; padding: 8px 20px; border-radius: 6px; font-weight: bold; text-decoration: none; }
+  .docs-btn:hover { background: #333; color: #fff; }
   .footer { text-align: center; padding: 15px; color: #555; font-size: 0.75em; margin-top: auto; }
   .footer span { color: #ff9f43; }
 
@@ -540,60 +542,47 @@ void setupWebServer() {
         html += "</div>";
         
         html += "<div class='container'>";
-
-        // 1. Содержимое файла
-        html += "<div class='dev-section'>";
-        html += "<div class='dev-title'>FILE: /config.json</div>";
-        html += "<div class='dev-data'>";
-        html += storage.getRawContent();
-        html += "</div></div>";
-
-        // 2. Состояние RAM
-        html += "<div class='dev-section'>";
-        html += "<div class='dev-title'>RAM STATE (Variables)</div>";
-        html += "<div class='dev-data'>";
-        
-        html += "<strong>Sensors:</strong><br>";
-        for(int i=0; i<PHYSICAL_SENSOR_COUNT; i++) {
-            html += "[" + String(i) + "] En:" + String(currentSensors[i].enabled ? "1" : "0");
-            html += " Addr:";
-            for(int b=0; b<8; b++) {
-                char buf[3]; sprintf(buf, "%02X", currentSensors[i].address[b]);
-                html += buf;
-            }
-            html += " Temp:" + String(currentTemps[i], 2) + "<br>";
-        }
-
-        html += "<br><strong>Relays:</strong><br>";
-        for(int i=0; i<MAX_RELAYS; i++) {
-            html += "[" + String(i) + "] En:" + String(currentRelays[i].enabled ? "1" : "0");
-            html += " St:" + String(currentRelays[i].state ? "1" : "0");
-            html += " Pin:" + String(currentRelays[i].pin) + "<br>";
-        }
-        
-        html += "</div></div>";
-
-        // ==========================================
-        // НОВАЯ КАРТОЧКА: СИСТЕМНАЯ ИНФОРМАЦИЯ
-        // ==========================================
         html += "<div class='dev-section'>";
         html += "<div class='dev-title'>SYSTEM INFO</div>";
         html += "<div class='dev-data' style='line-height: 1.6;'>";
-        
         for(int i = 0; i < DEBUG_INFO_COUNT; i++) {
             html += String(DEBUG_INFO[i]) + "<br>";
         }
-        
         html += "</div></div>";
+
+        html += "<p style='text-align:center; margin:0 0 15px;'>";
+        html += "<a href='https://github.com/gicod/SamogonOS/blob/main/readme.md' target='_blank' rel='noopener noreferrer' class='docs-btn'>Документация (GitHub)</a>";
+        html += "</p>";
+
+        html += "<div class='dev-section'>";
+        html += "<div class='dev-title'>CONFIG.JSON (ФОРМАТИРОВАННЫЙ)</div>";
+        html += "<div id='prettyConfig' class='dev-data'></div>";
+        html += "</div>";
+
+        html += "<div class='dev-section'>";
+        html += "<div class='dev-title'>FILE: /config.json</div>";
+        html += "<div id='rawConfig' class='dev-data'>";
+        html += storage.getRawContent();
+        html += "</div></div>";
+
         // 3. Кнопка очистки
         html += "<div class='dev-section' style='border-color: #e74c3c;'>";
         html += "<div class='dev-title' style='color: #e74c3c; border-color: #e74c3c;'>DANGER ZONE</div>";
         html += "<p style='color:#aaa; font-size:0.9em; margin-bottom:10px;'>Удалить config.json и сбросить настройки.</p>";
         html += "<button class='btn-danger' onclick='clearConfig()'>СТЕРЕТЬ НАСТРОЙКИ</button>";
+        html += "<button class='btn-danger' onclick='rebootDevice()'>ПЕРЕЗАГРУЗИТЬ УСТРОЙСТВО</button>";
         html += "</div>";
 
         html += "<div class='footer'>&copy; 2026 Samogon OS <span>" + String(SAMOGON_OS_VERSION) + "</span></div>";
-        html += "<script>function clearConfig(){if(confirm('Удалить файл настроек?')){fetch('/api/config/clear').then(()=>{alert('Файл удален. Перезагрузка...');setTimeout(()=>location.href='/',2000)})}}</script>";
+        html += "<script>";
+        html += "const rawConfig=document.getElementById('rawConfig').textContent;";
+        html += "const prettyConfig=document.getElementById('prettyConfig');";
+        html += "if(rawConfig.trim()==='File not found'){prettyConfig.textContent='Файл config.json не найден.';}";
+        html += "else{try{prettyConfig.textContent=JSON.stringify(JSON.parse(rawConfig),null,2);}";
+        html += "catch(error){prettyConfig.textContent='Не удалось разобрать config.json: '+error.message;}}";
+        html += "function clearConfig(){if(confirm('Удалить файл настроек?')){fetch('/api/config/clear').then(()=>{alert('Файл удален. Перезагрузка...');setTimeout(()=>location.href='/',2000)})}}";
+        html += "function rebootDevice(){if(confirm('Перезагрузить устройство?')){fetch('/api/reboot',{method:'POST'}).then(response=>{if(!response.ok)throw new Error('HTTP '+response.status);alert('Команда отправлена. Устройство перезагружается.')}).catch(()=>alert('Не удалось подтвердить команду. Проверьте подключение к устройству.'))}}";
+        html += "</script>";
         html += "</body></html>";
         server.send(200, "text/html; charset=utf-8", html);
     });
@@ -613,6 +602,13 @@ void setupWebServer() {
         buzzerController.reset();
         
         server.send(200, "text/plain", "OK");
+        delay(500);
+        ESP.restart();
+    });
+
+    // --- API: Перезагрузка устройства ---
+    server.on("/api/reboot", HTTP_POST, []() {
+        server.send(200, "text/plain", "Restarting");
         delay(500);
         ESP.restart();
     });
