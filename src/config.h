@@ -26,7 +26,7 @@
 // --- Имена ---
 const char* DEFAULT_SENSOR_NAMES[] = {"Т Куб", "Т Царга", "Т Отбор", "Т ТСА", "Т Слив", "Т Тест"};
 const char* DEFAULT_RELAY_NAMES[] = {"Нагреватель"};
-const char* DEFAULT_PUMP_NAME = "Насос";
+const char* DEFAULT_PUMP_NAME = "Кран";
 const char* BUZZER_SCENARIO_NAMES[] = {
     "Порог 1",
     "Порог 2",
@@ -37,7 +37,7 @@ const char* BUZZER_SCENARIO_NAMES[] = {
 const char* DEBUG_INFO[] = {
     "Пин датчиков: D2 (OneWire)",
     "Пин реле: D1",
-    "Пин насоса: D0 (GPIO16), активный HIGH",
+    "Пин крана: D0 (GPIO16), активный HIGH",
     "Пин зуммера: D7",
     "OTA Логин: admin",
     "OTA Пароль: samogon"

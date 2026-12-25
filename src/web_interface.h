@@ -13,7 +13,7 @@
 #include "pump_controller.h"
 #include "buzzer_controller.h"
 
-#define SAMOGON_OS_VERSION "v0.8.19"
+#define SAMOGON_OS_VERSION "v0.8.20"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
@@ -55,8 +55,8 @@ const char MAIN_STYLE[] PROGMEM = R"rawliteral(
 
   /* Метки статуса автоматики на главном экране */
   .auto-labels { display: flex; gap: 5px; margin-bottom: 5px; font-size: 0.7em; font-weight: bold; }
-  .lbl-auto-on { color: #3498db; }   /* Синий  */
-  .lbl-auto-off { color: #e74c3c; }  /* Красный */
+  .lbl-auto-on { color: #ff9f43; }
+  .lbl-auto-off { color: #ff9f43; }
 
   .settings-card { background: #3a3a3a; border-radius: 12px; padding: 20px; margin-bottom: 20px; }
   .config-row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid #444; }
@@ -64,8 +64,8 @@ const char MAIN_STYLE[] PROGMEM = R"rawliteral(
   .config-label { width: 70px; font-size: 0.85em; color: #fff; font-weight: bold; flex-shrink: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   
   /* Цвета для заголовков автоматики в настройках */
-  .txt-blue { color: #3498db; font-weight: bold; }
-  .txt-red { color: #e74c3c; font-weight: bold; }
+  .txt-blue { color: #fff; font-weight: bold; }
+  .txt-red { color: #fff; font-weight: bold; }
 
   .scan-btn { flex: 1; min-width: 0; background: #222; color: #ff9f43; border: 1px solid #555; padding: 8px 5px; border-radius: 6px; font-size: 0.7em; cursor: pointer; text-align: center; font-family: monospace; overflow: hidden; white-space: nowrap; }
   .scan-btn.has-addr { color: #fff; border-color: #444; }
@@ -278,7 +278,7 @@ void setupWebServer() {
         html += "</div>"; // Конец карточки датчиков
 
         html += "<div class='settings-card'>";
-        html += "<div style='color:#fff; font-size:0.85em; font-weight:bold; text-align:left; margin-bottom:8px;'>Бузер</div>";
+        html += "<div style='color:#fff; font-size:1em; font-weight:bold; text-align:left; margin-bottom:8px;'>Бузер</div>";
         for (int i = 0; i < BUZZER_SCENARIO_COUNT; i++) {
             BuzzerScenarioConfig &scenario = currentBuzzer.scenarios[i];
             html += "<div style='padding:10px 0; border-bottom:1px solid #444;'>";
@@ -320,18 +320,17 @@ void setupWebServer() {
         html += "</div>";
 
         html += "<div class='settings-card'>";
-        html += "<div class='config-row'>";
-        html += "<span class='config-label' style='width:auto; flex:1; color:#fff; font-size:1em;'>" + String(DEFAULT_PUMP_NAME) + "</span>";
-        html += "<label class='toggle-switch'><input type='checkbox' id='pump_enabled' " +
+        html += "<div class='config-row' style='display:grid; grid-template-columns:1fr auto 1fr; align-items:center;'>";
+        html += "<span style='color:#fff; font-size:1em;'>" + String(DEFAULT_PUMP_NAME) + "</span>";
+        html += "<span id='pump_duty_label' style='color:#ff9f43; font-weight:bold; text-align:center;'>" +
+                String(currentPump.dutyPercent) + "%</span>";
+        html += "<label class='toggle-switch' style='justify-self:end;'><input type='checkbox' id='pump_enabled' " +
                 String(currentPump.enabled ? "checked" : "") +
                 " onchange='savePump()'><span class='slider'></span></label>";
         html += "</div>";
-        html += "<div style='color:#aaa; font-size:0.85em; margin-bottom:8px;'>Процент включения насоса</div>";
         html += "<input type='range' id='pump_duty' min='0' max='100' step='1' value='" +
                 String(currentPump.dutyPercent) +
                 "' style='width:100%; accent-color:#ff9f43;' oninput='updatePumpDuty(this.value)' onchange='savePump()'>";
-        html += "<div style='color:#ff9f43; font-weight:bold; margin-top:8px;'>";
-        html += "<span id='pump_duty_label'>" + String(currentPump.dutyPercent) + "%</span></div>";
         html += "</div>";
 
 
@@ -362,8 +361,8 @@ void setupWebServer() {
         html += "<div style='display:flex; align-items:center; gap:8px; margin-top:8px; margin-bottom:15px;'>";
         
         // Выбор датчика (растягивается)
-        html += "<select id='sc_son' class='setting-input' style='flex:1;' onchange='saveScenario()'>";
-        html += "<option value='-1'>-- Датчик --</option>";
+        html += "<select id='sc_son' class='setting-input' style='flex:1; min-width:0; padding:8px; background:#222; color:#ff9f43; border:1px solid #555; border-radius:6px;' onchange='saveScenario()'>";
+        html += "<option value='-1'>- Выбрать датчик -</option>";
         for(int s=0; s<MAX_SENSORS; s++) {
             if(currentSensors[s].enabled) {
                 String sel = (sc.sensorOnIdx == s) ? "selected" : "";
@@ -373,7 +372,7 @@ void setupWebServer() {
         html += "</select>";
         
         // Температура (фиксированная ширина)
-        html += "<input type='number' id='sc_ton' class='setting-input' style='width:65px; text-align:center;' value='" + String(sc.tempOn, 1) + "' step='0.5' onchange='saveScenario()' placeholder='°C'>";
+        html += "<input type='number' id='sc_ton' class='setting-input' style='width:65px; box-sizing:border-box; padding:8px 4px; text-align:center; background:#222; color:#ff9f43; border:1px solid #555; border-radius:6px;' value='" + String(sc.tempOn, 1) + "' step='0.5' onchange='saveScenario()' placeholder='°C'>";
         
         // Тумблер (справа)
         html += "<label class='toggle-switch'><input type='checkbox' id='sc_aon' " + aonChecked + " onchange='saveScenario()'><span class='slider'></span></label>";
@@ -391,8 +390,8 @@ void setupWebServer() {
         html += "<div style='display:flex; align-items:center; gap:8px; margin-top:8px;'>";
         
         // Выбор датчика
-        html += "<select id='sc_sof' class='setting-input' style='flex:1;' onchange='saveScenario()'>";
-        html += "<option value='-1'>-- Датчик --</option>";
+        html += "<select id='sc_sof' class='setting-input' style='flex:1; min-width:0; padding:8px; background:#222; color:#ff9f43; border:1px solid #555; border-radius:6px;' onchange='saveScenario()'>";
+        html += "<option value='-1'>- Выбрать датчик -</option>";
         for(int s=0; s<MAX_SENSORS; s++) {
             if(currentSensors[s].enabled) {
                 String sel = (sc.sensorOffIdx == s) ? "selected" : "";
@@ -402,7 +401,7 @@ void setupWebServer() {
         html += "</select>";
         
         // Температура (фиксированная ширина)
-        html += "<input type='number' id='sc_tof' class='setting-input' style='width:65px; text-align:center;' value='" + String(sc.tempOff, 1) + "' step='0.5' onchange='saveScenario()' placeholder='°C'>";
+        html += "<input type='number' id='sc_tof' class='setting-input' style='width:65px; box-sizing:border-box; padding:8px 4px; text-align:center; background:#222; color:#ff9f43; border:1px solid #555; border-radius:6px;' value='" + String(sc.tempOff, 1) + "' step='0.5' onchange='saveScenario()' placeholder='°C'>";
         
         // Тумблер (справа)
         html += "<label class='toggle-switch'><input type='checkbox' id='sc_aof' " + aofChecked + " onchange='saveScenario()'><span class='slider'></span></label>";
