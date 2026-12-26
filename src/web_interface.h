@@ -13,7 +13,7 @@
 #include "pump_controller.h"
 #include "buzzer_controller.h"
 
-#define SAMOGON_OS_VERSION "v1.0.1"
+#define SAMOGON_OS_VERSION "v1.0.2"
 
 extern ESP8266WebServer server;
 extern OneWire oneWire;
@@ -431,7 +431,9 @@ void setupWebServer() {
         html += "<form method='POST' action='/update' enctype='multipart/form-data'>";
         html += "<input type='file' name='update' accept='.bin' required class='update-input-file'><br>";
         html += "<button type='submit' class='update-btn'>Обновить ПО</button>";
-        html += "</form></div>";
+        html += "</form>";
+        html += "<a class='update-btn' href='https://github.com/gicod/SamogonOS/blob/main/firmware/nodemcuv2/firmware.bin' style='display:inline-block; text-decoration:none; margin-top:10px;'>Скачать прошивку</a>";
+        html += "</div>";
 
         html += "<div class='footer'>&copy; 2026 Samogon OS <span>" + String(SAMOGON_OS_VERSION) + "</span></div>";
 
